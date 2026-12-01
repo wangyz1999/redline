@@ -39,6 +39,13 @@ function wrap(part: Part, id: number, content: string, atLineStart: boolean, ski
   const trail = /\n*$/.exec(content.slice(lead.length))![0];
   let core = content.slice(lead.length, content.length - trail.length);
   const open = OPEN + PART_CHAR[part] + encodeId(id) + MID;
+  // Whole table rows (a row line break sits inside the markup): keep the outer pipes
+  // outside the sentinels so the row still parses as cells.
+  if ((atLineStart || lead) && /^[ 	]*|/.test(core) && /|[ 	]*$/.test(core)) {
+    const a = core.indexOf("|") + 1;
+    const b = core.lastIndexOf("|");
+    if (b > a) return lead + core.slice(0, a) + open + core.slice(a, b) + CLOSE + core.slice(b) + trail;
+  }
   let prefix = "";
   if (skipPrefix && core.startsWith(skipPrefix)) core = core.slice(skipPrefix.length);
   else if (atLineStart || lead) prefix = BLOCK.exec(core)?.[0] ?? "";
