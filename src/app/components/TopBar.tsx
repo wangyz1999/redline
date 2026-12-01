@@ -1,0 +1,235 @@
+import { useState } from "react";
+import { Icon, I } from "../lib/icons.tsx";
+import type { Mode, Settings, Theme, View } from "../lib/settings.ts";
+import { toast } from "../lib/toast.ts";
+import { copyText, cx, MOD, relTime } from "../lib/util.ts";
+import type { DocSnapshot } from "../state/controller.ts";
+import { IconButton, Menu } from "./ui.tsx";
+
+export function Logo() {
+  return (
+    <span className="inline-flex items-center gap-2 select-none" aria-label="redline">
+      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden>
+        <rect width="32" height="32" rx="8" fill="var(--fg)" />
+        <rect x="7" y="11" width="18" height="3.2" rx="1.6" fill="#e5484d" />
+        <rect x="7" y="18" width="12" height="3.2" rx="1.6" fill="#3fb950" />
+      </svg>
+      <span className="text-[14px] font-semibold tracking-[-0.01em]">redline</span>
+    </span>
+  );
+}
+
+function SyncPill({ doc }: { doc: DocSnapshot }) {
+  const s = doc.status;
+  const map: Record<string, { label: string; cls: string; tip: string; dot?: boolean; icon?: typeof I.check }> = {
+    live: { label: "Live", cls: "text-ok", tip: "Watching the file; your edits save automatically", dot: true },
+    saving: { label: "Saving", cls: "text-muted", tip: "Writing your changes to disk", icon: I.sync },
+    saved: { label: "Saved", cls: "text-ok", tip: "All changes are on disk", icon: I.check },
+    offline: { label: "Offline", cls: "text-err", tip: doc.error ? `Cannot reach the redline server: ${doc.error}` : "Cannot reach the redline server; retrying" , icon: I.wifi},
+    conflict: { label: "Conflict", cls: "text-warn", tip: "The file changed on disk while you had unsaved edits", icon: I.warn },
+    missing: { label: "Missing", cls: "text-warn", tip: "The file is gone from disk; press Ctrl+S to write it again", icon: I.warn },
+    loading: { label: "Opening", cls: "text-muted", tip: "Reading the file", icon: I.sync },
+    error: { label: "Error", cls: "text-err", tip: doc.error ?? "Could not open the file", icon: I.error },
+    idle: { label: "No file", cls: "text-subtle", tip: "Open a markdown file to start" },
+  };
+  const m = map[s] ?? map.idle;
+  const tip = doc.lastSaved && (s === "live" || s === "saved") ? `${m.tip}. Last saved ${relTime(doc.lastSaved)}.` : m.tip;
+  return (
+    <span
+      className={cx("inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-[11.5px] font-medium", m.cls)}
+      data-tip={tip}
+      role="status"
+      aria-live="polite"
+      aria-label={`Sync: ${m.label}`}
+    >
+      {m.dot ? <span className="rl-dot-live is-pulsing" /> : m.icon ? <Icon icon={m.icon} className={cx("text-[10px]", s === "saving" || s === "loading" ? "animate-spin" : "")} /> : null}
+      <span>{m.label}</span>
+    </span>
+  );
+}
+
+export function ModeSwitch({ mode, onChange, compact }: { mode: Mode; onChange: (m: Mode) => void; compact?: boolean }) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Editing mode"
+      className={cx(
+        "inline-flex h-[30px] items-center rounded-full border p-[2px] transition-colors",
+        mode === "suggesting" ? "border-[color-mix(in_srgb,var(--suggest)_45%,transparent)] bg-suggest-bg" : "border-line bg-hover",
+      )}
+    >
+      {(["editing", "suggesting"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={mode === m}
+          data-tip={m === "editing" ? "Edit the text directly" : "Every edit becomes a suggestion"}
+          data-kbd={`${MOD}+Shift+E`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onChange(m)}
+          className={cx(
+            "inline-flex h-[24px] items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-all",
+            mode === m
+              ? m === "suggesting"
+                ? "bg-suggest text-white shadow-[var(--shadow-sm)] dark:text-[#0c1a10]"
+                : "bg-surface text-fg shadow-[var(--shadow-sm)]"
+              : "text-muted hover:text-fg",
+          )}
+        >
+          <Icon icon={m === "editing" ? I.pen : I.edit} className="text-[10.5px]" />
+          {!compact && (m === "editing" ? "Editing" : "Suggesting")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function TopBar({
+  doc,
+  settings,
+  set,
+  pending,
+  comments,
+  narrow,
+  onToggleLeft,
+  onToggleRight,
+  onSettings,
+  onHelp,
+  onExport,
+  onOpenFiles,
+  onShowReview,
+}: {
+  doc: DocSnapshot;
+  settings: Settings;
+  set: (p: Partial<Settings>) => void;
+  pending: number;
+  comments: number;
+  narrow: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
+  onSettings: () => void;
+  onHelp: () => void;
+  onExport: () => void;
+  onOpenFiles: () => void;
+  onShowReview: (filter: "suggestions" | "comments") => void;
+}) {
+  const [menu, setMenu] = useState<{ kind: "file" | "theme"; rect: DOMRect } | null>(null);
+  const themeIcon = settings.theme === "light" ? I.sun : settings.theme === "dark" ? I.moon : I.system;
+  const views: { v: View; label: string; icon: typeof I.doc }[] = [
+    { v: "document", label: "Document", icon: I.doc },
+    { v: "split", label: "Split", icon: I.split },
+    { v: "markdown", label: "Markdown", icon: I.code },
+  ];
+  return (
+    <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-bg px-2.5">
+      <IconButton icon={I.bars} label="Toggle the left panel" kbd={`${MOD}+Shift+B`} onClick={onToggleLeft} tipSide="bottom" />
+      <div className="ml-0.5 mr-1.5">
+        <Logo />
+      </div>
+      {doc.path && (
+        <>
+          <span className="h-5 w-px bg-line" />
+          <button
+            type="button"
+            className="rl-btn max-w-[280px] min-w-0 px-2"
+            data-tip={doc.path}
+            data-tip-side="bottom"
+            aria-label={`File ${doc.path}`}
+            onClick={(e) => setMenu({ kind: "file", rect: e.currentTarget.getBoundingClientRect() })}
+          >
+            <Icon icon={I.file} className="text-subtle" />
+            <span className="truncate font-semibold">{doc.name}</span>
+            {doc.dirty && <span className="h-1.5 w-1.5 flex-none rounded-full bg-muted" aria-label="unsaved" />}
+            <Icon icon={I.chevronDown} className="text-[9px] text-subtle" />
+          </button>
+          <SyncPill doc={doc} />
+        </>
+      )}
+      <div className="flex flex-1 justify-center px-2">
+        {doc.path && <ModeSwitch mode={settings.mode} onChange={(mode) => set({ mode })} compact={window.innerWidth < 960} />}
+      </div>
+      {doc.path && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="rl-badge is-sug h-[22px] cursor-default"
+            data-tip={`${pending} open ${pending === 1 ? "suggestion" : "suggestions"}`}
+            aria-label={`${pending} open suggestions`}
+            onClick={() => onShowReview("suggestions")}
+          >
+            <Icon icon={I.pen} className="text-[9px]" />
+            {pending}
+          </button>
+          <button
+            type="button"
+            className="rl-badge is-com h-[22px] cursor-default"
+            data-tip={`${comments} open ${comments === 1 ? "comment" : "comments"}`}
+            aria-label={`${comments} open comments`}
+            onClick={() => onShowReview("comments")}
+          >
+            <Icon icon={I.comment} className="text-[9px]" />
+            {comments}
+          </button>
+        </div>
+      )}
+      {doc.path && <span className="mx-1 h-5 w-px bg-line" />}
+      {doc.path && (
+        <div className="rl-seg" role="group" aria-label="View">
+          {views.map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              aria-pressed={settings.view === o.v}
+              aria-label={o.label}
+              data-tip={narrow ? o.label : undefined}
+              data-kbd={`Alt+${views.indexOf(o) + 1}`}
+              onClick={() => set({ view: o.v })}
+            >
+              <Icon icon={o.icon} />
+              {!narrow && o.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <IconButton
+        icon={themeIcon}
+        label={`Theme: ${settings.theme}`}
+        tipSide="bottom"
+        onClick={(e) => setMenu({ kind: "theme", rect: e.currentTarget.getBoundingClientRect() })}
+      />
+      <IconButton icon={I.gear} label="Settings" tipSide="bottom" onClick={onSettings} />
+      <IconButton icon={I.question} label="Help and shortcuts" kbd="?" tipSide="bottom" onClick={onHelp} />
+      <IconButton icon={I.columns} label="Toggle the review panel" kbd={`${MOD}+.`} onClick={onToggleRight} tipSide="bottom" />
+      {menu?.kind === "theme" && (
+        <Menu
+          anchor={menu.rect}
+          placement="bottom-end"
+          onClose={() => setMenu(null)}
+          items={(["light", "dark", "system"] as Theme[]).map((t) => ({
+            label: t === "system" ? "Match the system" : t === "light" ? "Light" : "Dark",
+            icon: t === "light" ? I.sun : t === "dark" ? I.moon : I.system,
+            on: settings.theme === t,
+            run: () => set({ theme: t }),
+          }))}
+        />
+      )}
+      {menu?.kind === "file" && doc.path && (
+        <Menu
+          anchor={menu.rect}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: "Copy path",
+              icon: I.copy,
+              run: () => void copyText(doc.path!).then(() => toast({ tone: "success", title: "Path copied", body: doc.path!, timeout: 2500 })),
+            },
+            { label: "Export…", icon: I.external, run: onExport },
+            "-",
+            { label: "Open another file…", icon: I.folder, run: onOpenFiles },
+          ]}
+        />
+      )}
+    </header>
+  );
+}

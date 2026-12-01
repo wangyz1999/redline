@@ -1,0 +1,854 @@
+/**
+ * The open file: three CodeMirror views over one text, live sync with the file on disk,
+ * saving, and every action the page can take. React reads it through `useDoc()`.
+ *
+ * The document view owns the text and the undo history. The source view mirrors it change
+ * for change (edits made there are forwarded to the document view, so they are undoable
+ * too). Every page action is an editor transaction, so Ctrl+Z undoes it; remote updates
+ * are applied as minimal transactions outside the history, so the cursor stays put.
+ */
+import { isolateHistory, redo, undo } from "@codemirror/commands";
+import { foldEffect, foldable, foldedRanges, unfoldAll, unfoldEffect } from "@codemirror/language";
+import { EditorSelection, EditorState, Transaction, type StateEffect, type TransactionSpec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { useSyncExternalStore } from "react";
+import {
+  accept,
+  addComment,
+  applyToSource,
+  cellRange,
+  changeAt,
+  cleanText,
+  convertLegacy,
+  diffToCritic,
+  editNote,
+  emptyTable,
+  escapeCell,
+  findTables,
+  formatTable,
+  originalText,
+  parse,
+  reject,
+  removeNote,
+  reply,
+  resolve,
+  suggestRowDelete,
+  suggestRowInsert,
+  writeConfig,
+  type Config,
+} from "../../core/index.ts";
+import { api, ApiError, type Doc, type SaveReason } from "../lib/api.ts";
+import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
+import {
+  insertBlock,
+  setColor,
+  toggleInline,
+  toggleLines,
+  wrapLink,
+  type FormatResult,
+  type InlineFormat,
+  type LineFormat,
+} from "../lib/format.ts";
+import { getSettings, loadFileState, saveFileState } from "../lib/settings.ts";
+import { minimalChanges } from "../lib/textdiff.ts";
+import { toast } from "../lib/toast.ts";
+import { basename } from "../lib/util.ts";
+import { setActive, setFresh } from "../editor/critic.ts";
+import { widgetHost, type TableAction } from "../editor/host.ts";
+import { toggleRawTable } from "../editor/livePreview.ts";
+import {
+  documentExtensions,
+  livePreviewMode,
+  previewExtensions,
+  rawMode,
+  renderMode,
+  sourceExtensions,
+  type EditorHost,
+} from "../editor/setup.ts";
+import { bypass, reasonAnn, remoteAnn, syncAnn } from "../editor/suggesting.ts";
+
+export type SyncStatus = "idle" | "loading" | "live" | "saving" | "saved" | "offline" | "conflict" | "missing" | "error";
+
+export interface DocSnapshot {
+  path: string | null;
+  name: string;
+  text: string;
+  status: SyncStatus;
+  dirty: boolean;
+  /** The disk version that clashed with unsaved edits here. */
+  conflict: Doc | null;
+  /** An outside edit changed text outside any suggestion. */
+  outside: { prev: string; next: string; at: number } | null;
+  error: string | null;
+  active: number | null;
+  historyTick: number;
+  lastSaved: number | null;
+}
+
+export type FormatName = InlineFormat | LineFormat | "link" | "color" | "codeblock" | "mathblock" | "hr" | "table";
+
+type Events = {
+  remote: { summary: RemoteSummary; prev: string; next: string };
+  prompt: { kind: "link" | "comment"; view: EditorView };
+  openThread: { id: number };
+  openBudget: Record<string, never>;
+  update: { view: EditorView };
+};
+
+const EMPTY: DocSnapshot = {
+  path: null,
+  name: "",
+  text: "",
+  status: "idle",
+  dirty: false,
+  conflict: null,
+  outside: null,
+  error: null,
+  active: null,
+  historyTick: 0,
+  lastSaved: null,
+};
+
+const DEBOUNCE = 400;
+
+export class Controller implements EditorHost {
+  readonly docView: EditorView;
+  readonly srcView: EditorView;
+  readonly previewView: EditorView;
+  private snap: DocSnapshot = EMPTY;
+  private listeners = new Set<() => void>();
+  private handlers: { [K in keyof Events]?: Set<(e: Events[K]) => void> } = {};
+
+  mode: "editing" | "suggesting" = getSettings().mode;
+  private showMarkup = false;
+
+  private savedText = "";
+  private version: string | null = null;
+  private es: EventSource | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingReason: SaveReason | null = null;
+  private inflight = false;
+  private again = false;
+  private freshTimer: ReturnType<typeof setTimeout> | null = null;
+  private savedTimer: ReturnType<typeof setTimeout> | null = null;
+  private openSeq = 0;
+
+  constructor() {
+    this.docView = new EditorView({
+      state: EditorState.create({ doc: "", extensions: documentExtensions(this) }),
+      dispatchTransactions: (trs, view) => {
+        view.update(trs);
+        this.mirror(trs, this.srcView);
+        this.afterDoc(trs);
+      },
+    });
+    this.srcView = new EditorView({
+      state: EditorState.create({ doc: "", extensions: sourceExtensions(this) }),
+      dispatchTransactions: (trs, view) => {
+        view.update(trs);
+        this.mirror(trs, this.docView);
+        if (trs.some((tr) => tr.selection && tr.isUserEvent("select"))) this.activeAtCursor(view);
+        this.emit("update", { view });
+      },
+    });
+    this.previewView = new EditorView({ state: EditorState.create({ doc: "", extensions: previewExtensions() }) });
+
+    widgetHost.suggesting = () => this.suggesting();
+    widgetHost.author = () => this.author();
+    widgetHost.openThread = (id) => this.emit("openThread", { id });
+    widgetHost.openBudget = () => this.emit("openBudget", {});
+    widgetHost.toggleFold = (view, pos) => this.toggleFold(view, pos);
+    widgetHost.toggleTask = (_view, pos) => this.toggleTask(pos);
+    widgetHost.tableAction = (_view, index, action) => this.tableAction(index, action);
+    widgetHost.tableCell = (_view, index, row, col, text) => this.tableCell(index, row, col, text);
+
+    window.addEventListener("pagehide", () => this.flushOnExit());
+  }
+
+  // ---------------------------------------------------------------- store plumbing
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+  getSnapshot = () => this.snap;
+  private set(patch: Partial<DocSnapshot>) {
+    this.snap = { ...this.snap, ...patch };
+    for (const l of this.listeners) l();
+  }
+
+  on<K extends keyof Events>(event: K, fn: (e: Events[K]) => void): () => void {
+    const set = (this.handlers[event] ??= new Set() as any) as Set<(e: Events[K]) => void>;
+    set.add(fn);
+    return () => set.delete(fn);
+  }
+  private emit<K extends keyof Events>(event: K, e: Events[K]) {
+    (this.handlers[event] as Set<(e: Events[K]) => void> | undefined)?.forEach((fn) => fn(e));
+  }
+
+  // ---------------------------------------------------------------- editor host
+
+  suggesting() {
+    return this.mode === "suggesting";
+  }
+  author() {
+    return getSettings().author.trim().replace(/[^\w.-]/g, "") || "human";
+  }
+  setMode(mode: "editing" | "suggesting") {
+    this.mode = mode;
+    // redraw widgets that read the mode (table controls)
+    this.docView.dispatch({ effects: [] });
+  }
+  undo() {
+    return undo(this.docView);
+  }
+  redo() {
+    return redo(this.docView);
+  }
+  command(name: string, view: EditorView): boolean {
+    switch (name) {
+      case "save":
+        void this.saveNow();
+        return true;
+      case "link":
+      case "comment":
+        this.emit("prompt", { kind: name, view });
+        return true;
+      case "format-table":
+        return this.formatTableAt(view);
+      default:
+        this.format(view, name as FormatName);
+        return true;
+    }
+  }
+
+  get text(): string {
+    return this.docView.state.doc.toString();
+  }
+
+  // ---------------------------------------------------------------- views
+
+  private mirror(trs: readonly Transaction[], other: EditorView) {
+    for (const tr of trs) {
+      if (!tr.docChanged || tr.annotation(syncAnn)) continue;
+      const annotations = [syncAnn.of(true), bypass.of(true)];
+      const reason = tr.annotation(reasonAnn);
+      if (reason) annotations.push(reasonAnn.of(reason) as any);
+      const userEvent = tr.annotation(Transaction.userEvent);
+      if (userEvent) annotations.push(Transaction.userEvent.of(userEvent) as any);
+      if (tr.annotation(remoteAnn)) annotations.push(remoteAnn.of(true) as any);
+      const addToHistory = tr.annotation(Transaction.addToHistory);
+      if (addToHistory === false) annotations.push(Transaction.addToHistory.of(false) as any);
+      other.dispatch({ changes: tr.changes, annotations });
+    }
+  }
+
+  private afterDoc(trs: readonly Transaction[]) {
+    if (trs.some((tr) => tr.docChanged)) {
+      const text = this.docView.state.doc.toString();
+      const remote = trs.some((tr) => tr.annotation(remoteAnn));
+      this.set({ text, dirty: text !== this.savedText });
+      if (!remote && this.snap.path) {
+        const reason = trs.map((tr) => tr.annotation(reasonAnn)).find(Boolean) ?? "edit";
+        this.requestSave(reason);
+      }
+    }
+    if (trs.some((tr) => tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect)))) this.saveFolds();
+    if (trs.some((tr) => tr.selection && tr.isUserEvent("select"))) {
+      this.activeAtCursor(this.docView);
+      // a click in the document brings the same place into view in the source beside it
+      if (trs.some((tr) => tr.isUserEvent("select.pointer")) && this.srcView.dom.offsetParent) {
+        const pos = this.docView.state.selection.main.head;
+        const r = this.srcView.coordsAtPos(pos);
+        const box = this.srcView.scrollDOM.getBoundingClientRect();
+        if (!r || r.top < box.top || r.bottom > box.bottom) {
+          this.srcView.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+        }
+      }
+    }
+    this.emit("update", { view: this.docView });
+  }
+
+  private activeAtCursor(view: EditorView) {
+    const pos = view.state.selection.main.head;
+    const c = changeAt(parse(view.state.doc.toString()), pos);
+    if (c && c.id !== this.snap.active) this.setActive(c.id);
+  }
+
+  /** Both editors at the same text, history reset (a newly opened file). */
+  private resetViews(text: string) {
+    this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup) }));
+    this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this) }));
+  }
+
+  setShowMarkup(on: boolean) {
+    this.showMarkup = on;
+    this.docView.dispatch({ effects: renderMode.reconfigure(on ? rawMode() : livePreviewMode()) });
+  }
+
+  showPreview(text: string) {
+    if (this.previewView.state.doc.toString() === text) return;
+    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions() }));
+  }
+
+  setActive(id: number | null, opts: { scroll?: boolean; flash?: boolean } = {}) {
+    if (id !== this.snap.active) {
+      this.set({ active: id });
+      const effects = [setActive.of(id)];
+      this.docView.dispatch({ effects });
+      this.srcView.dispatch({ effects });
+    }
+    if (id !== null && opts.scroll) this.scrollToChange(id, opts.flash);
+  }
+
+  private hovered: number | null = null;
+  /** Outline a change in the document while its card is hovered. */
+  hoverChange(id: number | null) {
+    if (this.hovered === id) return;
+    this.docView.dom.querySelectorAll(".rl-hovered").forEach((el) => el.classList.remove("rl-hovered"));
+    this.hovered = id;
+    if (id !== null) this.docView.dom.querySelectorAll(`[data-change-id="${id}"]`).forEach((el) => el.classList.add("rl-hovered"));
+  }
+
+  scrollToChange(id: number, flash = false) {
+    const c = parse(this.text).changes[id];
+    if (!c) return;
+    this.reveal(c.start);
+    for (const view of [this.docView, this.srcView]) {
+      if (!view.dom.isConnected || !view.dom.offsetParent) continue;
+      view.dispatch({ effects: EditorView.scrollIntoView(c.start, { y: "center" }) });
+    }
+    if (flash) {
+      requestAnimationFrame(() => {
+        for (const el of this.docView.dom.querySelectorAll<HTMLElement>(`[data-change-id="${id}"]`)) {
+          el.classList.remove("rl-flash");
+          void el.offsetWidth;
+          el.classList.add("rl-flash");
+        }
+      });
+    }
+  }
+
+  /** Scroll both editors to a position (a heading), unfolding what hides it and its own section. */
+  jumpTo(pos: number) {
+    this.reveal(pos);
+    const own = this.isFoldedAt(this.docView, this.docView.state.doc.lineAt(pos).to);
+    if (own) this.docView.dispatch({ effects: unfoldEffect.of(own) });
+    for (const view of [this.docView, this.srcView]) {
+      if (!view.dom.isConnected || !view.dom.offsetParent) continue;
+      view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 24 }) });
+    }
+  }
+
+  // ---------------------------------------------------------------- folding
+
+  private reveal(pos: number) {
+    const effects: StateEffect<unknown>[] = [];
+    foldedRanges(this.docView.state).between(0, this.docView.state.doc.length, (from, to) => {
+      if (pos > from && pos <= to) effects.push(unfoldEffect.of({ from, to }));
+    });
+    if (effects.length) this.docView.dispatch({ effects });
+  }
+
+  isFoldedAt(view: EditorView, lineEnd: number): { from: number; to: number } | null {
+    let hit: { from: number; to: number } | null = null;
+    foldedRanges(view.state).between(lineEnd, lineEnd, (from, to) => {
+      if (from === lineEnd) hit = { from, to };
+    });
+    return hit;
+  }
+
+  toggleFold(view: EditorView, pos: number) {
+    const line = view.state.doc.lineAt(pos);
+    const folded = this.isFoldedAt(view, line.to);
+    if (folded) view.dispatch({ effects: unfoldEffect.of(folded) });
+    else {
+      const range = foldable(view.state, line.from, line.to);
+      if (range) view.dispatch({ effects: foldEffect.of(range) });
+    }
+  }
+
+  /** Heading lines, as {line, from, to, level}. */
+  headingLines(state: EditorState) {
+    const out: { line: number; from: number; to: number; level: number; text: string }[] = [];
+    let fence: string | null = null;
+    for (let n = 1; n <= state.doc.lines; n++) {
+      const l = state.doc.line(n);
+      const f = /^ {0,3}(`{3,}|~{3,})/.exec(l.text);
+      if (fence) {
+        if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+        continue;
+      }
+      if (f) {
+        fence = f[1];
+        continue;
+      }
+      const h = /^ {0,3}(#{1,6})[ \t]/.exec(l.text);
+      if (h) out.push({ line: n, from: l.from, to: l.to, level: h[1].length, text: l.text });
+    }
+    return out;
+  }
+
+  collapseAll() {
+    const view = this.docView;
+    const effects: StateEffect<unknown>[] = [];
+    for (const h of this.headingLines(view.state)) {
+      if (this.isFoldedAt(view, h.to)) continue;
+      const r = foldable(view.state, h.from, h.to);
+      if (r) effects.push(foldEffect.of(r));
+    }
+    if (effects.length) view.dispatch({ effects });
+  }
+
+  expandAll() {
+    unfoldAll(this.docView);
+  }
+
+  private saveFolds() {
+    const path = this.snap.path;
+    if (!path) return;
+    const state = this.docView.state;
+    const keys: string[] = [];
+    foldedRanges(state).between(0, state.doc.length, (from) => {
+      keys.push(state.doc.lineAt(from).text);
+    });
+    saveFileState("folds", path, keys);
+  }
+
+  private restoreFolds(path: string) {
+    const keys = new Set(loadFileState<string[]>("folds", path, []));
+    if (!keys.size) return;
+    const state = this.docView.state;
+    const effects: StateEffect<unknown>[] = [];
+    for (const h of this.headingLines(state)) {
+      if (!keys.has(h.text)) continue;
+      const r = foldable(state, h.from, h.to);
+      if (r) effects.push(foldEffect.of(r));
+    }
+    if (effects.length) this.docView.dispatch({ effects });
+  }
+
+  // ---------------------------------------------------------------- open, sync, save
+
+  async open(path: string): Promise<boolean> {
+    const seq = ++this.openSeq;
+    if (this.snap.path && this.snap.dirty) await this.saveNow();
+    this.es?.close();
+    this.es = null;
+    this.set({ ...EMPTY, path, name: basename(path), status: "loading", historyTick: this.snap.historyTick + 1 });
+    try {
+      const doc = await api.open(path);
+      if (seq !== this.openSeq) return false;
+      this.load(doc);
+      this.connect(doc.path);
+      return true;
+    } catch (err) {
+      if (seq !== this.openSeq) return false;
+      this.set({ status: "error", error: err instanceof Error ? err.message : String(err) });
+      return false;
+    }
+  }
+
+  close() {
+    this.es?.close();
+    this.es = null;
+    this.resetViews("");
+    this.set({ ...EMPTY });
+  }
+
+  private load(doc: Doc) {
+    this.savedText = doc.text;
+    this.version = doc.version;
+    this.resetViews(doc.text);
+    this.set({
+      path: doc.path,
+      name: doc.name,
+      text: doc.text,
+      status: "live",
+      dirty: false,
+      conflict: null,
+      outside: null,
+      error: null,
+      active: null,
+    });
+    this.restoreFolds(doc.path);
+  }
+
+  private connect(path: string) {
+    const es = api.events(path);
+    this.es = es;
+    es.addEventListener("doc", (e) => {
+      try {
+        this.onRemote(JSON.parse((e as MessageEvent).data) as Doc);
+      } catch {
+        // a malformed event is ignored; the next one carries the full document again
+      }
+    });
+    es.addEventListener("history", () => this.set({ historyTick: this.snap.historyTick + 1 }));
+    es.addEventListener("missing", () => this.set({ status: "missing" }));
+    es.onopen = () => {
+      if (this.snap.status === "offline") this.set({ status: this.snap.dirty ? "saving" : "live" });
+    };
+    es.onerror = () => {
+      if (this.es !== es) return;
+      if (this.snap.status !== "conflict" && this.snap.status !== "missing") this.set({ status: "offline" });
+    };
+  }
+
+  private onRemote(doc: Doc) {
+    if (!this.snap.path || doc.path.toLowerCase() !== this.snap.path.toLowerCase()) return;
+    if (doc.version === this.version) {
+      if (["offline", "missing"].includes(this.snap.status)) this.set({ status: "live" });
+      return;
+    }
+    const local = this.text;
+    if (doc.text === local) {
+      this.version = doc.version;
+      this.savedText = doc.text;
+      this.set({ dirty: false, status: "live" });
+      return;
+    }
+    if (local !== this.savedText || this.inflight) {
+      this.set({ conflict: doc, status: "conflict" });
+      return;
+    }
+    const prev = this.savedText;
+    this.savedText = doc.text;
+    this.version = doc.version;
+    this.applyRemote(doc.text);
+    this.set({ status: "live", dirty: false, conflict: null });
+    const summary = summarizeRemote(prev, doc.text);
+    this.pulse(summary.fresh);
+    this.emit("remote", { summary, prev, next: doc.text });
+    if (originalText(prev) !== originalText(doc.text)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
+  }
+
+  private applyRemote(text: string) {
+    const cur = this.text;
+    if (cur === text) return;
+    this.docView.dispatch({
+      changes: minimalChanges(cur, text),
+      annotations: [remoteAnn.of(true), bypass.of(true), Transaction.addToHistory.of(false)],
+    });
+  }
+
+  private pulse(ids: number[]) {
+    if (!ids.length) return;
+    const on = [setFresh.of(ids)];
+    this.docView.dispatch({ effects: on });
+    this.srcView.dispatch({ effects: on });
+    if (this.freshTimer) clearTimeout(this.freshTimer);
+    this.freshTimer = setTimeout(() => {
+      const off = [setFresh.of([])];
+      this.docView.dispatch({ effects: off });
+      this.srcView.dispatch({ effects: off });
+    }, 4000);
+  }
+
+  private requestSave(reason: SaveReason) {
+    if (!this.pendingReason || this.pendingReason === "edit") this.pendingReason = reason;
+    else if (reason !== "edit") this.pendingReason = reason;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.snap.status !== "conflict") this.set({ status: "saving" });
+    if (reason === "edit") this.timer = setTimeout(() => void this.flush(), DEBOUNCE);
+    else void this.flush();
+  }
+
+  /** Save now (Ctrl+S, before switching files). */
+  async saveNow(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.text !== this.savedText) {
+      this.pendingReason ??= "edit";
+      await this.flush();
+    } else if (this.snap.status === "missing" && this.snap.path) {
+      this.pendingReason = "edit";
+      this.savedText = "\u0000";
+      await this.flush();
+    }
+  }
+
+  private async flush(): Promise<void> {
+    if (this.inflight) {
+      this.again = true;
+      return;
+    }
+    const path = this.snap.path;
+    if (!path || this.snap.conflict) return;
+    const text = this.text;
+    if (text === this.savedText) {
+      this.pendingReason = null;
+      if (this.snap.status === "saving") this.set({ status: "live", dirty: false });
+      return;
+    }
+    const reason = this.pendingReason ?? "edit";
+    this.pendingReason = null;
+    this.inflight = true;
+    this.set({ status: "saving" });
+    try {
+      const { version } = await api.save(path, text, this.version, reason);
+      if (path !== this.snap.path) return;
+      this.version = version;
+      this.savedText = text;
+      const dirty = this.text !== text;
+      this.set({ status: dirty ? "saving" : "saved", dirty, lastSaved: Date.now() });
+      if (this.savedTimer) clearTimeout(this.savedTimer);
+      this.savedTimer = setTimeout(() => {
+        if (this.snap.status === "saved") this.set({ status: "live" });
+      }, 1600);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.body?.doc) {
+        this.set({ conflict: err.body.doc as Doc, status: "conflict" });
+      } else {
+        this.pendingReason = reason;
+        this.set({ status: "offline", error: err instanceof Error ? err.message : String(err) });
+        if (this.timer) clearTimeout(this.timer);
+        this.timer = setTimeout(() => void this.flush(), 3000);
+      }
+    } finally {
+      this.inflight = false;
+      if (this.again || (this.pendingReason && this.text !== this.savedText)) {
+        this.again = false;
+        if (this.snap.status !== "conflict") void this.flush();
+      }
+    }
+  }
+
+  private flushOnExit() {
+    const path = this.snap.path;
+    if (!path || this.text === this.savedText || this.snap.conflict) return;
+    void api.save(path, this.text, this.version, this.pendingReason ?? "edit", true).catch(() => {});
+  }
+
+  /** Conflict: write the page's text over the disk version. */
+  keepMine() {
+    const c = this.snap.conflict;
+    if (!c) return;
+    this.version = c.version;
+    this.savedText = c.text;
+    this.set({ conflict: null, status: "saving" });
+    this.pendingReason = "edit";
+    void this.flush();
+  }
+
+  /** Conflict: drop the page's unsaved edits and take the disk version. */
+  loadDisk() {
+    const c = this.snap.conflict;
+    if (!c) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.pendingReason = null;
+    this.savedText = c.text;
+    this.version = c.version;
+    this.applyRemote(c.text);
+    this.set({ conflict: null, status: "live", dirty: false });
+  }
+
+  dismissOutside() {
+    this.set({ outside: null });
+  }
+
+  /** Show an outside edit as suggestions over the text before it. */
+  showOutsideAsSuggestions() {
+    const o = this.snap.outside;
+    if (!o) return;
+    this.apply(diffToCritic(originalText(o.prev), cleanText(o.next)), "convert");
+    this.set({ outside: null });
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  /** Replace the text through one undoable transaction (a page action). */
+  apply(next: string, reason: SaveReason, selection?: number): boolean {
+    const view = this.docView;
+    const cur = view.state.doc.toString();
+    if (cur === next) return false;
+    const spec: TransactionSpec = {
+      changes: minimalChanges(cur, next),
+      annotations: [bypass.of(true), reasonAnn.of(reason), Transaction.userEvent.of(`page.${reason}`), isolateHistory.of("full")],
+    };
+    if (selection !== undefined) spec.selection = EditorSelection.cursor(Math.min(selection, next.length));
+    view.dispatch(spec);
+    return true;
+  }
+
+  accept(id: number) {
+    this.apply(accept(this.text, [id]), "accept");
+  }
+  reject(id: number) {
+    this.apply(reject(this.text, [id]), "reject");
+  }
+  acceptAll() {
+    this.apply(accept(this.text), "accept-all");
+  }
+  rejectAll() {
+    this.apply(reject(this.text), "reject-all");
+  }
+  /** Remove a comment thread (its highlight keeps its text). */
+  resolveThread(id: number) {
+    this.apply(resolve(this.text, (c) => (c.id === id ? "accept" : "keep")), "comment");
+  }
+  reply(id: number, note: string) {
+    this.apply(reply(this.text, id, clean(note), this.author()), "comment");
+  }
+  editNote(id: number, index: number, note: string) {
+    this.apply(editNote(this.text, id, index, clean(note)), "comment");
+  }
+  removeNote(id: number, index: number) {
+    this.apply(removeNote(this.text, id, index), "comment");
+  }
+  comment(from: number, to: number, note: string) {
+    this.apply(addComment(this.text, from, to, clean(note), this.author()), "comment");
+  }
+  setConfig(config: Config) {
+    this.apply(writeConfig(this.text, config), "settings");
+  }
+  convertLegacy() {
+    this.apply(convertLegacy(this.text), "convert");
+  }
+  restore(text: string) {
+    this.apply(text, "restore");
+  }
+
+  /** Apply a formatting command to a view's selection (or a given range). */
+  format(view: EditorView, name: FormatName, arg?: string | { rows: number; cols: number }, range?: { from: number; to: number }) {
+    const state = view.state;
+    if (state.readOnly) return;
+    const src = state.doc.toString();
+    const { from, to } = range ?? state.selection.main;
+    let r: FormatResult;
+    switch (name) {
+      case "bold":
+      case "italic":
+      case "strike":
+      case "code":
+      case "math":
+        r = toggleInline(src, from, to, name);
+        break;
+      case "link":
+        r = wrapLink(src, from, to, typeof arg === "string" ? arg : "https://");
+        break;
+      case "color":
+        r = setColor(src, from, to, typeof arg === "string" ? arg : null);
+        break;
+      case "codeblock":
+        r = insertBlock(src, from, to, "```", "```", "code");
+        break;
+      case "mathblock":
+        r = insertBlock(src, from, to, "$$", "$$", "x^2");
+        break;
+      case "hr":
+        r = insertBlock(src, from, from, "", "", "---");
+        r = { ...r, anchor: r.edits[0].from + r.edits[0].insert.length, head: r.edits[0].from + r.edits[0].insert.length };
+        break;
+      case "table": {
+        const size = typeof arg === "object" ? arg : { rows: 2, cols: 3 };
+        const md = formatTable(emptyTable(size.rows, size.cols));
+        r = insertBlock(src, from, from, "", "", md);
+        const at = r.edits[0].from + r.edits[0].insert.indexOf("| ") + 2;
+        r = { ...r, anchor: at, head: at + "Column 1".length };
+        break;
+      }
+      default:
+        r = toggleLines(src, from, to, name as LineFormat);
+    }
+    if (!r.edits.length) return;
+    view.dispatch({
+      changes: r.edits,
+      selection: EditorSelection.range(r.anchor, r.head),
+      userEvent: "input.format",
+      annotations: [reasonAnn.of("format")],
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
+  /** Replace [from, to) as the user would by typing (so suggesting mode applies). */
+  edit(from: number, to: number, insert: string, userEvent = "input") {
+    this.docView.dispatch({
+      changes: { from, to, insert },
+      selection: EditorSelection.cursor(from + insert.length),
+      userEvent,
+      scrollIntoView: true,
+    });
+  }
+
+  private formatTableAt(view: EditorView): boolean {
+    const src = view.state.doc.toString();
+    const pos = view.state.selection.main.head;
+    const found = findTables(src).find((t) => pos >= t.start && pos <= t.end);
+    if (!found) {
+      toast({ tone: "info", title: "Put the cursor in a table to format it" });
+      return true;
+    }
+    this.apply(src.slice(0, found.start) + formatTable(found.table) + src.slice(found.end), "format");
+    return true;
+  }
+
+  private toggleTask(pos: number) {
+    const src = this.text;
+    const m = /^\[([ xX])\]/.exec(src.slice(pos, pos + 3));
+    if (!m) return;
+    const next = src.slice(0, pos + 1) + (m[1] === " " ? "x" : " ") + src.slice(pos + 2);
+    this.apply(next, "edit");
+  }
+
+  private tableAction(index: number, action: TableAction) {
+    const src = this.text;
+    const found = findTables(src)[index];
+    if (!found) return;
+    if (action.op === "raw") {
+      this.docView.dispatch({ effects: toggleRawTable.of(found.startLine) });
+      return;
+    }
+    if (action.op === "format") {
+      this.apply(src.slice(0, found.start) + formatTable(found.table) + src.slice(found.end), "format");
+      return;
+    }
+    if (this.suggesting()) {
+      if (action.op === "insertRow") this.apply(suggestRowInsert(src, found, action.at, this.author()), "edit");
+      else if (action.op === "deleteRow") this.apply(suggestRowDelete(src, found, action.at, this.author()), "edit");
+      else if (action.op === "align" || action.op === "setCell") this.apply(applyToSource(src, found, action), "format");
+      else toast({ tone: "info", title: "Column changes and moves apply in Editing mode" });
+      return;
+    }
+    this.apply(applyToSource(src, found, action), "format");
+  }
+
+  private tableCell(index: number, row: number, col: number, text: string) {
+    const src = this.text;
+    const found = findTables(src)[index];
+    if (!found) return;
+    const r = cellRange(found, src, row, col);
+    if (!r) return;
+    let insert = escapeCell(text);
+    let { from, to } = r;
+    // an empty cell's range sits between its pipes; keep a space on each side
+    if (from === to) {
+      if (src[from - 1] === "|") insert = ` ${insert}`;
+      if (src[to] === "|") insert = `${insert} `;
+    }
+    if (src.slice(from, to) === insert) return;
+    this.docView.dispatch({
+      changes: { from, to, insert },
+      userEvent: "input.table",
+      annotations: [reasonAnn.of("edit")],
+    });
+  }
+
+  /** The whole document as it would be submitted. */
+  cleanText(): string {
+    return cleanText(this.text);
+  }
+}
+
+/** Notes are one paragraph: collapse runs of whitespace with line breaks. */
+function clean(note: string): string {
+  return note.replace(/\s*\n\s*/g, " ").trim();
+}
+
+export const controller = new Controller();
+
+export function useDoc(): DocSnapshot {
+  return useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+}
+
+export { describeSummary };

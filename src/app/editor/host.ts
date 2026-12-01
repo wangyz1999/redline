@@ -1,0 +1,36 @@
+import type { EditorView } from "@codemirror/view";
+import type { TableOp } from "../../core/index.ts";
+
+export type TableAction = TableOp | { op: "raw" } | { op: "format" };
+
+/**
+ * Callbacks the editor's widgets call into the page. The controller fills these in; the
+ * widgets only know this object, so they stay plain DOM.
+ */
+export interface WidgetHost {
+  suggesting(): boolean;
+  author(): string;
+  openThread(id: number): void;
+  toggleFold(view: EditorView, pos: number): void;
+  toggleTask(view: EditorView, pos: number): void;
+  tableAction(view: EditorView, table: number, action: TableAction): void;
+  tableCell(view: EditorView, table: number, row: number, col: number, text: string): void;
+  openBudget(): void;
+}
+
+export const widgetHost: WidgetHost = {
+  suggesting: () => false,
+  author: () => "human",
+  openThread: () => {},
+  toggleFold: () => {},
+  toggleTask: () => {},
+  tableAction: () => {},
+  tableCell: () => {},
+  openBudget: () => {},
+};
+
+/** The cell to select when a table widget is next drawn (after an edit redraws it). */
+export let pendingTableFocus: { table: number; row: number; col: number; edit: boolean } | null = null;
+export function setPendingTableFocus(v: { table: number; row: number; col: number; edit: boolean } | null) {
+  pendingTableFocus = v;
+}
