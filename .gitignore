@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-node/
+*.log
+.DS_Store
+screenshots/
+.redline-dev/
