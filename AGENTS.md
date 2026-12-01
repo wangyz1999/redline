@@ -1,0 +1,39 @@
+# redline: notes for agents working on this repo
+
+redline is a local web page for reviewing an AI agent's suggested edits to a markdown file.
+The file on disk is the only shared state; suggestions and comments live in it as
+CriticMarkup. `README.md` explains the product; `agent/RULES.md` is the protocol agents
+follow when they *use* redline (printed by `redline rules`).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/core/` | Pure TypeScript shared by the page, the CLI and the tests: `critic.ts` (parse, accept/reject, comments), `suggest.ts` (suggesting mode), `count.ts` (budgets and the `<!-- redline: -->` settings), `render.ts` (sentinels for annotated rendering), `diff.ts` (word diff to CriticMarkup), `table.ts`, `locate.ts`, `legacy.ts`. No DOM, no Node APIs. |
+| `src/server/` | `api.ts` (HTTP API, live updates over SSE, localhost only), `store.ts` (recent files and history under `~/.redline`), `serve.ts` (standalone server). |
+| `src/cli/` | The `redline` command. |
+| `src/app/` | The React page (Vite, Tailwind v4, CodeMirror 6, markdown-it, KaTeX, Font Awesome). |
+| `agent/` | `RULES.md` and the Claude Code skill `SKILL.md`. |
+| `test/` | Vitest, pure logic. |
+| `example/rebuttal.md` | Demo document with every kind of markup. Keep it unmodified. |
+
+## Rules
+
+- Core stays pure and tested: a change to `src/core/` comes with a test in `test/`.
+- Offsets are UTF-16 string indices everywhere, so CodeMirror positions match core offsets.
+- Text crosses the API with LF; the server restores a file's CRLF and BOM on write.
+- Do not add network dependencies at runtime: fonts, icons and math render offline.
+- Before committing: `npm test`, `npm run typecheck`, `npm run build` all clean.
+- Conventional Commits; stage explicit paths; never commit `.redline-dev/`, `dist/`, `dist-node/`, `screenshots/`.
+
+## Commands
+
+```bash
+npm install
+npm run dev            # page + API on http://localhost:5174 (REDLINE_FILE=abs/path.md to pick the file)
+npm test               # core tests
+npm run build          # dist/ (page) + dist-node/ (server, CLI)
+node dist-node/cli/index.js FILE      # what `redline FILE` runs; `npm link` puts it on PATH
+```
+
+Use `REDLINE_HOME=.redline-dev` while developing so history and recent files stay out of `~/.redline`.
