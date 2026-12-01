@@ -64,19 +64,32 @@ export function DocOverlays({
   hoverRef.current = hover;
   const barRef = useRef<HTMLDivElement | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancelHide = () => {
+  const cancelHide = useCallback(() => {
     if (hideTimer.current) {
       clearTimeout(hideTimer.current);
       hideTimer.current = null;
     }
-  };
-  const hideSoon = () => {
+  }, []);
+  const hideSoon = useCallback(() => {
     if (hideTimer.current) return;
     hideTimer.current = setTimeout(() => {
       hideTimer.current = null;
       setHover(null);
     }, HIDE_MS);
-  };
+  }, []);
+  // Native listeners, not onMouseEnter / onMouseLeave: the pointer reaches this portal from
+  // CodeMirror's DOM, which React did not render, and React's onMouseEnter never fired then, so
+  // the hide armed by the editor's mouseleave ran out with the pointer on the bar.
+  const bindBar = useCallback(
+    (el: HTMLDivElement | null) => {
+      barRef.current?.removeEventListener("mouseenter", cancelHide);
+      barRef.current?.removeEventListener("mouseleave", hideSoon);
+      barRef.current = el;
+      el?.addEventListener("mouseenter", cancelHide);
+      el?.addEventListener("mouseleave", hideSoon);
+    },
+    [cancelHide, hideSoon],
+  );
   const [mouseDown, setMouseDown] = useState(false);
   const [prompt, setPrompt] = useState<{ kind: "comment" | "link" | "color"; from: number; to: number; rect: Rect } | null>(null);
   const [slash, setSlash] = useState<{ from: number; to: number; query: string; rect: Rect; index: number } | null>(null);
@@ -266,11 +279,9 @@ export function DocOverlays({
     <>
       {hover && hovered && !bubble && !mouseDown && (
         <div
-          ref={barRef}
+          ref={bindBar}
           className="rl-pop fixed z-40 flex items-center gap-0.5 p-[3px]"
           style={{ left: Math.max(8, hover.rect.left - 4, hover.x - BAR_AIM), top: Math.max(8, hover.rect.top - 40) }}
-          onMouseEnter={cancelHide}
-          onMouseLeave={hideSoon}
           role="toolbar"
           aria-label={`${KIND_LABEL[hovered.kind]} actions`}
         >
