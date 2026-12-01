@@ -50,11 +50,12 @@ my comments."* With the skill installed, "suggest edits to draft.md" is enough.
 
 In the page:
 
+- **The document is the editor.** Type straight into the rendered text; markdown syntax only
+  appears around the spot you are editing, and suggestion markup never does. `/` on an empty
+  line inserts headings, lists, tables, math, dividers.
 - **Review** feed: every suggestion and comment thread in document order. Accept or reject a
-  suggestion, resolve a comment, reply to either. Keys: `j`/`k` move, `a` accept, `r` reject,
-  `c` comment.
-- **Select text** in the document to comment on it, format it, or (in Suggesting mode) suggest
-  a change to it.
+  suggestion, resolve a comment, reply to either.
+- **Select text** in the document to comment on it or format it.
 - **Editing / Suggesting** modes. In Suggesting mode everything you type becomes a suggestion
   too, attributed to you.
 - **Budget**: clean characters (all accepted) and original characters (all rejected), per
@@ -63,6 +64,17 @@ In the page:
   themes, a choice of reading fonts.
 - **History** of every version (opened, changed by the agent, decided by you) with compare and
   restore; **recent files** across sessions.
+
+| Keys | |
+|---|---|
+| `j` / `k`, `Enter` | next / previous item in the review feed, jump to it |
+| `a` / `r` / `e` / `c` | accept, reject, resolve, reply |
+| `Ctrl+Shift+E` | Editing / Suggesting |
+| `Ctrl+Alt+M` | comment on the selection |
+| `Alt+1` / `2` / `3` | Document / Split / Markdown view |
+| `Ctrl+Shift+B`, `Ctrl+.` | left panel, right panel |
+| `Ctrl+Z`, `Ctrl+S` | undo any action (accepts included), save now |
+| `?` | help |
 
 ### Budgets
 
