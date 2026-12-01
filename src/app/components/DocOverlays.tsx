@@ -15,6 +15,15 @@ import { ColorPicker, TablePicker } from "./Pickers.tsx";
 import { Avatar, IconButton, Popover } from "./ui.tsx";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
+/** A hovered change: the line fragment of it under the pointer, and where the pointer entered. */
+type Hover = { id: number; rect: Rect; x: number };
+
+/** How long the change bar outlives the pointer leaving its change or the bar. */
+const HIDE_MS = 320;
+/** Slack around the bar for the strip the pointer crosses on its way up to it. */
+const BAR_PAD = 6;
+/** The Accept button's offset from the bar's left edge, so the bar opens with it above the pointer. */
+const BAR_AIM = 64;
 
 const SLASH_ITEMS: { id: string; label: string; hint: string; icon: typeof I.heading; keys: string; insert?: string; caret?: number }[] = [
   { id: "h1", label: "Heading 1", hint: "#", icon: I.heading, keys: "h1 heading title", insert: "# " },
@@ -50,8 +59,24 @@ export function DocOverlays({
   onHover: (id: number | null) => void;
 }) {
   const [, force] = useState(0);
-  const [hover, setHover] = useState<{ id: number; rect: Rect } | null>(null);
+  const [hover, setHover] = useState<Hover | null>(null);
+  const hoverRef = useRef<Hover | null>(null);
+  hoverRef.current = hover;
+  const barRef = useRef<HTMLDivElement | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelHide = () => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  };
+  const hideSoon = () => {
+    if (hideTimer.current) return;
+    hideTimer.current = setTimeout(() => {
+      hideTimer.current = null;
+      setHover(null);
+    }, HIDE_MS);
+  };
   const [mouseDown, setMouseDown] = useState(false);
   const [prompt, setPrompt] = useState<{ kind: "comment" | "link" | "color"; from: number; to: number; rect: Rect } | null>(null);
   const [slash, setSlash] = useState<{ from: number; to: number; query: string; rect: Rect; index: number } | null>(null);
@@ -91,23 +116,40 @@ export function DocOverlays({
     const dom = view.dom;
     const move = (e: MouseEvent) => {
       if (!enabled) return;
-      const el = (e.target as HTMLElement).closest?.("[data-change-id]") as HTMLElement | null;
-      if (!el || !dom.contains(el)) {
-        if (!hideTimer.current) hideTimer.current = setTimeout(() => setHover(null), 260);
+      // On its way up to the bar the pointer crosses the line above the change, which may hold
+      // other changes or plain text: in that strip, keep the bar as it is.
+      const cur = hoverRef.current;
+      const bar = barRef.current?.getBoundingClientRect();
+      if (
+        cur &&
+        bar &&
+        e.clientX >= bar.left - BAR_PAD &&
+        e.clientX <= bar.right + BAR_PAD &&
+        e.clientY >= bar.top - BAR_PAD &&
+        e.clientY <= cur.rect.top + 2
+      ) {
+        cancelHide();
         return;
       }
-      if (hideTimer.current) {
-        clearTimeout(hideTimer.current);
-        hideTimer.current = null;
+      const el = (e.target as HTMLElement).closest?.("[data-change-id]") as HTMLElement | null;
+      if (!el || !dom.contains(el)) {
+        hideSoon();
+        return;
       }
+      cancelHide();
       const id = Number(el.dataset.changeId);
-      const rects = el.getClientRects();
-      const first = rects[0] ?? el.getBoundingClientRect();
-      setHover((h) => (h && h.id === id ? h : { id, rect: first }));
+      if (cur && cur.id === id) return;
+      // Anchor on the fragment under the pointer: a change that wraps has one rect per line, and
+      // the first may be a whole line away from where the person is pointing.
+      const rects = Array.from(el.getClientRects());
+      const { clientX: x, clientY: y } = e;
+      const r =
+        rects.find((q) => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1) ??
+        rects[0] ??
+        el.getBoundingClientRect();
+      setHover({ id, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, x });
     };
-    const leave = () => {
-      if (!hideTimer.current) hideTimer.current = setTimeout(() => setHover(null), 260);
-    };
+    const leave = () => hideSoon();
     const down = () => setMouseDown(true);
     const up = () => setMouseDown(false);
     dom.addEventListener("mousemove", move);
@@ -124,13 +166,6 @@ export function DocOverlays({
 
   const hoverId = hover?.id ?? null;
   useEffect(() => onHover(hoverId), [hoverId, onHover]);
-
-  const keepHover = () => {
-    if (hideTimer.current) {
-      clearTimeout(hideTimer.current);
-      hideTimer.current = null;
-    }
-  };
 
   // the slash menu
   const state = view.state;
@@ -231,10 +266,11 @@ export function DocOverlays({
     <>
       {hover && hovered && !bubble && !mouseDown && (
         <div
+          ref={barRef}
           className="rl-pop fixed z-40 flex items-center gap-0.5 p-[3px]"
-          style={{ left: Math.max(8, hover.rect.left - 4), top: Math.max(8, hover.rect.top - 40) }}
-          onMouseEnter={keepHover}
-          onMouseLeave={() => setHover(null)}
+          style={{ left: Math.max(8, hover.rect.left - 4, hover.x - BAR_AIM), top: Math.max(8, hover.rect.top - 40) }}
+          onMouseEnter={cancelHide}
+          onMouseLeave={hideSoon}
           role="toolbar"
           aria-label={`${KIND_LABEL[hovered.kind]} actions`}
         >
