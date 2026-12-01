@@ -87,6 +87,11 @@ Put the settings in the file, so the page and the agent count the same way:
 Every `# ` heading then starts a section counted on its own (heading excluded). `eol=crlf`
 counts each line break as two characters, as OpenReview does.
 
+Add `compact=safe` (or `max`) and the budget counts, and Copy gives, the same document in fewer
+characters that renders identically: minimal table pipes, no trailing spaces or repeated blank
+lines, paragraphs on one line when line breaks count double, and more
+(`redline count FILE --compact max`). The file itself stays as written.
+
 ### Commands
 
 | Command | What it does |
