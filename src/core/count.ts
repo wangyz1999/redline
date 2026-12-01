@@ -13,6 +13,7 @@
  * With `sections=h1` every `# ` heading starts a section that is counted on its own, the
  * heading line excluded (it is the title of the form field, not part of the answer).
  */
+import { compact, type CompactMode } from "./compact.js";
 import { cleanText, isSuggestion, lineOf, originalText, parse } from "./critic.js";
 
 export type Eol = "lf" | "crlf";
@@ -22,9 +23,11 @@ export interface Config {
   limit: number | null;
   eol: Eol;
   sections: SectionMode;
+  /** Count (and copy) the compact export instead of the text as written. */
+  compact: CompactMode;
 }
 
-export const DEFAULT_CONFIG: Config = { limit: null, eol: "lf", sections: "h1" };
+export const DEFAULT_CONFIG: Config = { limit: null, eol: "lf", sections: "h1", compact: "off" };
 
 const CONFIG_RE = /<!--\s*redline:([^]*?)-->[ \t]*\n?/;
 
@@ -36,6 +39,7 @@ export function readConfig(src: string): { config: Config; range: [number, numbe
     if (key === "limit") config.limit = /^\d+$/.test(value) ? Number(value) : null;
     else if (key === "eol" && (value === "lf" || value === "crlf")) config.eol = value;
     else if (key === "sections" && ["h1", "h2", "h3", "none"].includes(value)) config.sections = value as SectionMode;
+    else if (key === "compact" && ["off", "safe", "max"].includes(value)) config.compact = value as CompactMode;
   }
   return { config, range: [m.index, m.index + m[0].length] };
 }
@@ -44,6 +48,7 @@ export function readConfig(src: string): { config: Config; range: [number, numbe
 export function writeConfig(src: string, config: Config): string {
   const parts = [`sections=${config.sections}`, `eol=${config.eol}`];
   if (config.limit) parts.unshift(`limit=${config.limit}`);
+  if (config.compact !== "off") parts.push(`compact=${config.compact}`);
   const line = `<!-- redline: ${parts.join(" ")} -->\n`;
   const { range } = readConfig(src);
   return range ? src.slice(0, range[0]) + line + src.slice(range[1]) : line + src;
@@ -83,9 +88,13 @@ export interface Section {
   end: number;
   clean: Measure;
   original: Measure;
+  /** The clean text as it will be pasted: compacted when the file asks for it, else = clean. */
+  counted: Measure;
+  /** Exactly the text `counted` measures, for copying into a form. */
+  exportText: string;
   /** Suggestions still open in this section. */
   pending: number;
-  /** null when no limit is set. */
+  /** `counted` over the limit; null when no limit is set. */
   over: boolean | null;
 }
 
@@ -93,11 +102,17 @@ export interface DocStats {
   config: Config;
   clean: Measure;
   original: Measure;
+  counted: Measure;
   /** Suggestions still open (insert, delete, replace). */
   pending: number;
   /** Comment threads and highlights still open. */
   comments: number;
   sections: Section[];
+}
+
+/** The clean text as it leaves redline: compacted when the settings ask for it. */
+export function exportOf(clean: string, config: Config): string {
+  return config.compact === "off" ? clean : compact(clean, config.compact, config.eol);
 }
 
 function headingLevel(mode: SectionMode): number {
@@ -111,9 +126,11 @@ export function docStats(src: string, override: Partial<Config> = {}): DocStats 
   const comments = changes.length - pending;
   const body = trimBody(stripConfig(src));
   const sections = splitSections(src, config);
+  const clean = trimBody(cleanText(body));
   return {
     config,
-    clean: measure(trimBody(cleanText(body)), config.eol),
+    clean: measure(clean, config.eol),
+    counted: measure(exportOf(clean, config), config.eol),
     original: measure(trimBody(originalText(body)), config.eol),
     pending,
     comments,
@@ -169,13 +186,16 @@ export function splitSections(src: string, config: Config): Section[] {
     const clean = trimBody(cleanText(slice));
     const original = trimBody(originalText(slice));
     if (r.title === "Preamble" && !clean && !original) continue;
-    const c = measure(clean, config.eol);
+    const exportText = exportOf(clean, config);
+    const counted = measure(exportText, config.eol);
     out.push({
       ...r,
-      clean: c,
+      clean: measure(clean, config.eol),
       original: measure(original, config.eol),
+      counted,
+      exportText,
       pending: changes.filter((x) => isSuggestion(x) && x.start >= r.start && x.start < r.end).length,
-      over: config.limit ? c.chars > config.limit : null,
+      over: config.limit ? counted.chars > config.limit : null,
     });
   }
   return out;

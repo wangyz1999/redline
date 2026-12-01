@@ -104,9 +104,9 @@ describe("counts", () => {
     "x",
   ].join("\n");
   it("reads and writes settings", () => {
-    expect(readConfig(doc).config).toEqual({ limit: 20, eol: "crlf", sections: "h1" });
-    const next = writeConfig(doc, { limit: null, eol: "lf", sections: "h2" });
-    expect(readConfig(next).config).toEqual({ limit: null, eol: "lf", sections: "h2" });
+    expect(readConfig(doc).config).toEqual({ limit: 20, eol: "crlf", sections: "h1", compact: "off" });
+    const next = writeConfig(doc, { limit: null, eol: "lf", sections: "h2", compact: "safe" });
+    expect(readConfig(next).config).toEqual({ limit: null, eol: "lf", sections: "h2", compact: "safe" });
     expect(next.split("\n").length).toBe(doc.split("\n").length);
   });
   it("counts each section without its heading, CRLF as two", () => {

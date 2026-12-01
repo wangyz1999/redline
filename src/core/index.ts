@@ -6,3 +6,4 @@ export * from "./locate.js";
 export * from "./render.js";
 export * from "./suggest.js";
 export * from "./table.js";
+export * from "./compact.js";

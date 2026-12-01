@@ -18,13 +18,13 @@ import {
   convertLegacy,
   diffToCritic,
   docStats,
+  exportOf,
   hasLegacyMarkup,
   isSuggestion,
   parse,
   reject,
   reply,
   resolve,
-  trimBody,
   type Config,
   type Change,
 } from "../core/index.js";
@@ -45,9 +45,11 @@ For agents (and scripts)
   redline rules                  how to write suggestions and comments (read this first)
   redline count FILE             characters of the clean text, per section, against the limit
     --limit N --eol lf|crlf --sections h1|h2|h3|none   override the file's settings
+    --compact off|safe|max       count the compact export (same rendering, fewer chars)
   redline list FILE              open suggestions and comment threads, with ids
   redline clean FILE [SECTION]   the text with every suggestion accepted, comments removed;
-                                 SECTION is a section number or title from \`count\`
+                                 SECTION is a section number or title from \`count\`;
+                                 compacted when the file or --compact asks for it
   redline accept FILE ID...|--all    accept suggestions (writes the file)
   redline reject FILE ID...|--all    reject suggestions
   redline resolve FILE ID...     resolve (remove) comment threads
@@ -67,7 +69,7 @@ interface Args {
 function parseArgs(argv: string[]): Args {
   const pos: string[] = [];
   const flags: Record<string, string | true> = {};
-  const valued = new Set(["port", "limit", "eol", "sections", "as"]);
+  const valued = new Set(["port", "limit", "eol", "sections", "as", "compact"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -107,6 +109,7 @@ function overrides(flags: Args["flags"]): Partial<Config> {
   if (typeof flags.limit === "string") o.limit = Number(flags.limit) || null;
   if (flags.eol === "lf" || flags.eol === "crlf") o.eol = flags.eol;
   if (typeof flags.sections === "string") o.sections = flags.sections as Config["sections"];
+  if (flags.compact === "off" || flags.compact === "safe" || flags.compact === "max") o.compact = flags.compact;
   return o;
 }
 
@@ -138,15 +141,18 @@ async function cmdCount(a: Args) {
   if (a.flags.json) return console.log(JSON.stringify(s, null, 2));
   const limit = s.config.limit;
   const lines = [
-    `${s.config.eol === "crlf" ? "CRLF" : "LF"} counting, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}`,
+    `${s.config.eol === "crlf" ? "CRLF" : "LF"} counting, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}` +
+      (s.config.compact !== "off" ? `, counting the compact export (${s.config.compact})` : ""),
     `whole document: ${num(s.clean.chars)} chars clean (all accepted), ${num(s.original.chars)} original; ${s.pending} open suggestions, ${s.comments} comments`,
     "",
   ];
+  const compacted = s.config.compact !== "off";
   s.sections.forEach((x, k) => {
-    const mark = x.over === null ? "" : x.over ? `  OVER by ${num(x.clean.chars - limit!)}` : `  ${num(limit! - x.clean.chars)} left`;
+    const mark = x.over === null ? "" : x.over ? `  OVER by ${num(x.counted.chars - limit!)}` : `  ${num(limit! - x.counted.chars)} left`;
+    const head = compacted ? `${num(x.counted.chars)}${limit ? ` / ${num(limit)}` : ""} compact, ${num(x.clean.chars)} clean` : `${num(x.clean.chars)}${limit ? ` / ${num(limit)}` : ""} clean`;
     lines.push(
       `${String(k + 1).padStart(2)}. ${x.title}  (line ${x.line})`,
-      `    ${num(x.clean.chars)}${limit ? ` / ${num(limit)}` : ""} clean, ${num(x.original.chars)} original, ${x.pending} open${mark}`,
+      `    ${head}, ${num(x.original.chars)} original, ${x.pending} open${mark}`,
     );
   });
   console.log(lines.join("\n"));
@@ -184,12 +190,13 @@ async function cmdList(a: Args) {
 async function cmdClean(a: Args) {
   const { text } = await readText(a.pos[1]);
   const which = a.pos[2];
-  if (!which) return process.stdout.write(cleanText(text));
-  const { sections } = docStats(text);
+  const stats = docStats(text, overrides(a.flags));
+  if (!which) return process.stdout.write(exportOf(cleanText(text), stats.config));
+  const { sections } = stats;
   const k = /^\d+$/.test(which) ? Number(which) - 1 : sections.findIndex((s) => s.title.toLowerCase() === which.toLowerCase());
   const s = sections[k];
   if (!s) fail(`no section ${which}; run \`redline count\` for the list`);
-  process.stdout.write(trimBody(cleanText(text.slice(s.start, s.end))) + "\n");
+  process.stdout.write(s.exportText + "\n");
 }
 
 function ids(a: Args, from = 2): number[] | undefined {
