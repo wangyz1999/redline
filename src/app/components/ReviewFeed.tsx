@@ -450,6 +450,8 @@ export const FeedCard = memo(function FeedCard({
 });
 
 export function agentPrompt(path: string | null, me: string): string {
+  const work = path && /\.docx$/i.test(path) ? controller.getSnapshot().docx?.work : null;
+  if (work) return `Suggest edits to the Word file ${path}: edit its markdown view ${work} using CriticMarkup as described by \`redline rules\`; reply to my @${me} comments.`;
   return `Suggest edits to ${path ?? "<file>"} using CriticMarkup as described by \`redline rules\`; reply to my @${me} comments.`;
 }
 

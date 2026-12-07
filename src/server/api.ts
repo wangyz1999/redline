@@ -18,6 +18,13 @@
  *   GET    /api/tex/project?path=               TexProject: root, macros, labels, bibliography
  *   POST   /api/tex/compile?path=&mode=         CompileResult (mode: clean | tracked)
  *   GET    /api/tex/pdf?path=&mode=             the last PDF built
+ *   POST   /api/docx/apply?path=                write the working copy's accepted content
+ *                                              into the .docx { changed, added, removed, notes, backup }
+ *   GET    /api/docx/export?path=&author=       a copy with tracked changes and comments (.docx)
+ *   POST   /api/docx/reload?path=               start the working copy again from the .docx
+ *
+ * A Word file is served as its working copy (server/docx.ts): the Doc's text is that
+ * markdown, `docx` says where it lives, and writes go to it, never to the .docx.
  *
  * Paths are absolute. Text crosses the API with LF line breaks and no BOM; a file that had
  * CRLF or a BOM gets them back when written. Only markdown, LaTeX and text files are
@@ -29,7 +36,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
-import { DOC_EXTENSIONS, docStats, formatOf, hasPdf, isDocPath, langOf } from "../core/index.js";
+import { DOC_EXTENSIONS, DocxError, docStats, formatOf, hasPdf, isDocPath, langOf, type Format } from "../core/index.js";
+import { applyDocx, DocxConflict, ensureWork, exportDocx, reloadDocx, workPath, type DocxState } from "./docx.js";
 import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset, syncTexView } from "./tex.js";
 import {
   HOME,
@@ -52,6 +60,14 @@ export interface Doc {
   version: string;
   eol: "lf" | "crlf";
   mtime: number;
+  format: Format;
+  /** A Word file: its working copy, and the view of the .docx at the last read or Apply. */
+  docx?: DocxState;
+}
+
+/** The file that holds a document's text: a Word file's working copy, else the file itself. */
+async function textFile(file: string): Promise<string> {
+  return formatOf(file) === "docx" ? workPath(file) : file;
 }
 
 export interface RecentFile {
@@ -80,7 +96,9 @@ async function readRaw(file: string): Promise<Raw> {
 }
 
 async function readDoc(file: string): Promise<Doc> {
-  const raw = await readRaw(file);
+  const format = formatOf(file);
+  const docx = format === "docx" ? await ensureWork(file) : undefined;
+  const raw = await readRaw(docx ? docx.work : file);
   return {
     path: path.resolve(file),
     name: path.basename(file),
@@ -88,6 +106,8 @@ async function readDoc(file: string): Promise<Doc> {
     version: hashText(raw.text),
     eol: raw.eol,
     mtime: raw.mtime,
+    format,
+    ...(docx ? { docx } : {}),
   };
 }
 
@@ -187,7 +207,7 @@ export function createApi(options: ApiOptions = {}) {
     let w = watched.get(key);
     if (!w) {
       const doc = await readDoc(file);
-      const watcher = watch(file, {
+      const watcher = watch(await textFile(file), {
         ignoreInitial: true,
         awaitWriteFinish: { stabilityThreshold: 60, pollInterval: 20 },
       });
@@ -219,7 +239,7 @@ export function createApi(options: ApiOptions = {}) {
           openedAt: r.openedAt,
         };
         try {
-          const { text } = await readRaw(r.path);
+          const { text } = await readRaw(await textFile(r.path));
           const s = docStats(text, {}, langOf(r.path));
           return { ...base, exists: true, pending: s.pending, comments: s.comments, chars: s.clean.chars };
         } catch {
@@ -274,9 +294,10 @@ export function createApi(options: ApiOptions = {}) {
         const body = await readBody(req);
         if (typeof body.text !== "string") throw new HttpError(400, "text is required");
         const text = body.text.replace(/\r\n/g, "\n");
+        const target = await textFile(file);
         let raw: Raw | null = null;
         try {
-          raw = await readRaw(file);
+          raw = await readRaw(target);
         } catch {
           raw = null; // a missing file is created
         }
@@ -288,7 +309,7 @@ export function createApi(options: ApiOptions = {}) {
         if (w) w.version = version; // the watcher will see our own write and skip it
         const eol = raw?.eol ?? "lf";
         const out = (raw?.bom ? "﻿" : "") + (eol === "crlf" ? text.replace(/\n/g, "\r\n") : text);
-        await writeFile(file, out, "utf8");
+        await writeFile(target, out, "utf8");
         const changed = await snapshot(file, text, "ui", typeof body.reason === "string" ? body.reason : "edit");
         if (w && changed) broadcast(w, "history", { path: file });
         return send(res, 200, { version });
@@ -382,6 +403,48 @@ export function createApi(options: ApiOptions = {}) {
         res.writeHead(200, { "content-type": "application/pdf", "cache-control": "no-store", "content-length": data.length });
         res.end(data);
         return;
+      }
+
+      case "POST /api/docx/apply":
+      case "GET /api/docx/export":
+      case "POST /api/docx/reload": {
+        const file = checkPath(q("path"));
+        if (formatOf(file) !== "docx") throw new HttpError(415, "only .docx files");
+        try {
+          if (route === "POST /api/docx/apply") {
+            const r = await applyDocx(file);
+            const w = watched.get(fileKey(file));
+            if (w) broadcast(w, "doc", await readDoc(file));
+            return send(res, 200, r);
+          }
+          if (route === "POST /api/docx/reload") {
+            const before = await readRaw(workPath(file)).catch(() => null);
+            if (before) await snapshot(file, before.text, "ui", "reload");
+            await reloadDocx(file);
+            const doc = await readDoc(file);
+            const w = watched.get(fileKey(file));
+            if (w) {
+              w.version = doc.version;
+              broadcast(w, "doc", doc);
+            }
+            return send(res, 200, doc);
+          }
+          const { bytes, notes } = await exportDocx(file, q("author") || "redline");
+          const name = `${path.basename(file, path.extname(file))} (tracked).docx`;
+          res.writeHead(200, {
+            "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+            "x-redline-notes": encodeURIComponent(notes.join("\n")),
+            "cache-control": "no-store",
+            "content-length": bytes.length,
+          });
+          res.end(Buffer.from(bytes));
+          return;
+        } catch (err) {
+          if (err instanceof DocxConflict) throw new HttpError(409, err.message);
+          if (err instanceof DocxError) throw new HttpError(422, err.message);
+          throw err;
+        }
       }
 
       default:

@@ -8,6 +8,23 @@ export interface Doc {
   version: string;
   eol: "lf" | "crlf";
   mtime: number;
+  format?: string;
+  /** A Word file: where its working copy is, the view of the .docx last read or written, and whether Word changed it since. */
+  docx?: DocxInfo;
+}
+
+export interface DocxInfo {
+  work: string;
+  base: string;
+  stale: boolean;
+}
+
+export interface DocxApplied {
+  changed: number;
+  added: number;
+  removed: number;
+  notes: string[];
+  backup: string | null;
 }
 
 export interface RecentFile {
@@ -108,6 +125,9 @@ export const api = {
   synctex: (path: string, line: number, mode: CompileMode = "clean") =>
     call<{ at: { page: number; x: number; y: number } | null }>(`/api/tex/synctex?path=${q(path)}&line=${line}&mode=${mode}`).then((r) => r.at),
   pdfUrl: (path: string, mode: CompileMode, stamp: number) => `/api/tex/pdf?path=${q(path)}&mode=${mode}&t=${stamp}`,
+  docxApply: (path: string) => call<DocxApplied>(`/api/docx/apply?path=${q(path)}`, { method: "POST" }),
+  docxReload: (path: string) => call<Doc>(`/api/docx/reload?path=${q(path)}`, { method: "POST" }),
+  docxExportUrl: (path: string, author: string) => `/api/docx/export?path=${q(path)}&author=${q(author)}`,
   uploadAsset: (doc: string, name: string, data: Blob) =>
     call<{ ref: string }>(`/api/asset?doc=${q(doc)}&name=${q(name)}`, { method: "POST", body: data, headers: { "content-type": data.type || "application/octet-stream" } }),
 };

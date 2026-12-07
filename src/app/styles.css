@@ -2256,3 +2256,20 @@ button.rl-peek-chip:hover {
   font-size: 0.78em;
   color: var(--fg-subtle);
 }
+
+/* A Word file's atoms (images, fields, equations, footnotes): locked chips */
+.cm-lp-atom {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 0.45em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--fg-muted);
+  font-family: var(--ui-font, inherit);
+  font-size: 0.72em;
+  line-height: 1.5;
+  vertical-align: 0.12em;
+  white-space: nowrap;
+  user-select: none;
+}

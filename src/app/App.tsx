@@ -7,6 +7,7 @@ import { DocOverlays } from "./components/DocOverlays.tsx";
 import { EditorToolbar } from "./components/EditorToolbar.tsx";
 import { LeftPanel } from "./components/LeftPanel.tsx";
 import { PdfPane } from "./components/PdfPane.tsx";
+import { DocxBar } from "./components/DocxBar.tsx";
 import { PeekLayer } from "./components/Peek.tsx";
 import { feedItems, type CardContext, type FeedFilter } from "./components/ReviewFeed.tsx";
 import { RightPanel } from "./components/RightPanel.tsx";
@@ -555,8 +556,9 @@ export function App() {
                 onShowMarkup={setShowMarkup}
                 readOnly={previewing && view === "document"}
                 compact={narrow && !(view === "document")}
-                lang={lang}
+                lang={format === "docx" ? "plain" : lang}
               />
+              {doc.docx && <DocxBar name={doc.name} text={text} docx={doc.docx} />}
               <div ref={centerRef} className={cx("relative flex min-h-0 flex-1", dragging && "select-none")}>
                 <div
                   className="relative min-w-0"

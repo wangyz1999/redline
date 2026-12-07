@@ -222,7 +222,7 @@ export function DocOverlays({
   }, [state, sel.head, sel.empty, enabled, suggesting, view]);
 
   const slashItems = useMemo(
-    () => (slash ? (controller.lang === "latex" ? TEX_SLASH_ITEMS : controller.lang === "markdown" ? SLASH_ITEMS : []).filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
+    () => (slash ? (controller.lang === "latex" ? TEX_SLASH_ITEMS : controller.lang === "markdown" && controller.docFormat !== "docx" ? SLASH_ITEMS : []).filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
     [slash],
   );
 

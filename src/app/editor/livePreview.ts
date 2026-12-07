@@ -320,12 +320,25 @@ function settingsStep(ctx: LPContext) {
   } else ctx.addLine(cfg.range[0], "cm-lp-html-line");
 }
 
+/** A Word file's atoms (`⟦n:label⟧`: images, fields, equations, footnotes) as locked chips. */
+function docxAtoms(ctx: LPContext) {
+  const { src, code, delims, free, replaceWith } = ctx;
+  for (const m of src.matchAll(/⟦(\d+)(?::([^⟧\n]*))?⟧/g)) {
+    const a = m.index!;
+    const b = a + m[0].length;
+    if (code.hits(a, b) || delims.hits(a, b) || !free(a, b)) continue;
+    const label = (m[2] ?? "").trim() || "item";
+    replaceWith(a, b, Decoration.replace({ widget: new LabelWidget(label, "cm-lp-atom") }), true);
+  }
+}
+
 /**
  * What MDX, Quarto and R Markdown add to markdown, kept quiet so the prose reads: MDX `import`
  * and `export` lines and JSX component lines, Quarto/R chunk options (`#|`) and fenced divs (`:::`).
  */
 function formatExtras(ctx: LPContext) {
   const format = ctx.state.facet(docFormat);
+  if (format === "docx") return docxAtoms(ctx);
   if (format !== "mdx" && format !== "quarto" && format !== "rmarkdown") return;
   const { doc, code } = ctx;
   let inFence = false;

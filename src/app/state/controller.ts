@@ -47,7 +47,7 @@ import {
   type Lang,
   type TexTableOp,
 } from "../../core/index.ts";
-import { api, ApiError, type Doc, type SaveReason } from "../lib/api.ts";
+import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
   insertBlock,
@@ -100,6 +100,8 @@ export interface DocSnapshot {
   active: number | null;
   historyTick: number;
   lastSaved: number | null;
+  /** A Word file: its working copy and the view of the .docx (see server/docx.ts). */
+  docx: DocxInfo | null;
 }
 
 export type FormatName = InlineFormat | LineFormat | "link" | "color" | "codeblock" | "mathblock" | "hr" | "table";
@@ -138,6 +140,7 @@ const EMPTY: DocSnapshot = {
   error: null,
   active: null,
   historyTick: 0,
+  docx: null,
   lastSaved: null,
 };
 
@@ -804,6 +807,7 @@ export class Controller implements EditorHost {
     this.set({
       path: doc.path,
       name: doc.name,
+      docx: doc.docx ?? null,
       text: doc.text,
       status: "live",
       dirty: false,
@@ -840,6 +844,7 @@ export class Controller implements EditorHost {
 
   private onRemote(doc: Doc) {
     if (!this.snap.path || doc.path.toLowerCase() !== this.snap.path.toLowerCase()) return;
+    if (doc.docx) this.set({ docx: doc.docx });
     if (doc.version === this.version) {
       if (["offline", "missing"].includes(this.snap.status)) this.set({ status: "live" });
       return;
@@ -1054,6 +1059,48 @@ export class Controller implements EditorHost {
     this.apply(text, "restore");
   }
 
+  // ---------------------------------------------------------------- Word files
+
+  /** Write the accepted content into the .docx. */
+  async docxApply() {
+    const path = this.snap.path;
+    if (!path || !this.snap.docx) return;
+    await this.flush();
+    try {
+      const r = await api.docxApply(path);
+      const n = r.changed + r.added + r.removed;
+      toast({
+        tone: r.notes.length ? "info" : "success",
+        title: n ? `Applied to ${this.snap.name}: ${n} paragraph${n === 1 ? "" : "s"}` : "Nothing to apply",
+        body: r.notes.length ? r.notes.join(" ") : undefined,
+        timeout: r.notes.length ? 8000 : 3000,
+      });
+    } catch (err) {
+      toast({ tone: "error", title: "Not applied", body: err instanceof Error ? err.message : String(err), timeout: 10000 });
+    }
+  }
+
+  /** Download a copy with the changes tracked and the comments as Word comments. */
+  docxExport() {
+    const path = this.snap.path;
+    if (!path || !this.snap.docx) return;
+    const a = document.createElement("a");
+    a.href = api.docxExportUrl(path, this.author());
+    a.download = `${this.snap.name.replace(/\.docx$/i, "")} (tracked).docx`;
+    a.click();
+  }
+
+  /** Start again from the .docx; the working copy goes to History first. */
+  async docxReload() {
+    const path = this.snap.path;
+    if (!path || !this.snap.docx) return;
+    try {
+      await api.docxReload(path);
+    } catch (err) {
+      toast({ tone: "error", title: "Could not reload", body: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   /** Apply a formatting command to a view's selection (or a given range). */
   format(view: EditorView, name: FormatName, arg?: string | { rows: number; cols: number }, range?: { from: number; to: number }) {
     const state = view.state;
@@ -1061,7 +1108,8 @@ export class Controller implements EditorHost {
     const src = state.doc.toString();
     const { from, to } = range ?? state.selection.main;
     let r: FormatResult;
-    if (this.lang === "plain") return;
+    // plain text has no formatting, and a Word file's styles stay as Word has them
+    if (this.lang === "plain" || this.docFormat === "docx") return;
     if (this.lang === "latex") r = this.texFormat(src, from, to, name, arg);
     else if (this.lang === "typst") r = this.typstFormat(src, from, to, name, arg);
     else switch (name) {

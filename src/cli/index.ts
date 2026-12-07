@@ -22,6 +22,7 @@ import {
   exportOf,
   hasLegacyMarkup,
   isSuggestion,
+  formatOf,
   langOf,
   parse,
   readConfig,
@@ -37,6 +38,7 @@ import {
 import { VERSION } from "../server/api.js";
 import { serve } from "../server/serve.js";
 import { compileTex } from "../server/tex.js";
+import { applyDocx, ensureWork, exportDocx } from "../server/docx.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_PORT = 4747;
@@ -86,7 +88,8 @@ function parseArgs(argv: string[]): Args {
   const valued = new Set(["port", "limit", "eol", "sections", "as", "compact", "unit", "o", "out"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith("--")) {
+    if (a === "-o" && i + 1 < argv.length) flags.o = argv[++i];
+    else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
       else if (valued.has(k) && i + 1 < argv.length) flags[k] = argv[++i];
@@ -103,7 +106,9 @@ function fail(msg: string): never {
 
 async function readText(file: string | undefined): Promise<{ file: string; text: string; crlf: boolean; lang: Lang }> {
   if (!file) fail("a file is required");
-  const abs = path.resolve(file);
+  let abs = path.resolve(file);
+  // a Word file is read and written through its working copy, never in place
+  if (formatOf(abs) === "docx") abs = (await ensureWork(abs).catch((e: Error) => fail(`cannot read ${abs}: ${e.message}`))).work;
   let raw: string;
   try {
     raw = await readFile(abs, "utf8");
@@ -286,7 +291,32 @@ async function cmdConvert(a: Args) {
   console.log(`converted ${file} to CriticMarkup`);
 }
 
+async function cmdApply(a: Args) {
+  const file = a.pos[1] ? path.resolve(a.pos[1]) : fail("a .docx file is required");
+  if (formatOf(file) !== "docx") fail("apply works on .docx files (other files are edited in place)");
+  try {
+    const r = await applyDocx(file);
+    const n = r.changed + r.added + r.removed;
+    if (a.flags.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(n ? `applied to ${file}: ${r.changed} changed, ${r.added} added, ${r.removed} removed paragraphs (previous version: ${r.backup})` : "nothing to apply: the .docx has every accepted change");
+    for (const note of r.notes) console.log(`  note: ${note}`);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function cmdExport(a: Args) {
+  if (a.pos[1] && formatOf(a.pos[1]) === "docx") {
+    const file = path.resolve(a.pos[1]);
+    const dest = typeof a.flags.o === "string" ? a.flags.o : typeof a.flags.out === "string" ? a.flags.out : fail("give the output file: -o OUT.docx");
+    const abs = path.resolve(dest);
+    if (abs.toLowerCase() === file.toLowerCase()) fail("write the export to another file, not over FILE");
+    const r = await exportDocx(file, typeof a.flags.as === "string" ? a.flags.as : "redline").catch((e: Error) => fail(e.message));
+    await writeFile(abs, r.bytes);
+    console.log(`wrote ${abs} (changes tracked, comments as Word comments)`);
+    for (const note of r.notes) console.log(`  note: ${note}`);
+    return;
+  }
   const { file, text, crlf, lang } = await readText(a.pos[1]);
   if (lang !== "latex") fail("export works on .tex files; use `redline clean` for markdown");
   const body = withoutConfig(text);
@@ -406,6 +436,8 @@ async function main() {
       return cmdConvert(a);
     case "export":
       return cmdExport(a);
+    case "apply":
+      return cmdApply(a);
     case "compile":
       return cmdCompile(a);
     case "skill":
