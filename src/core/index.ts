@@ -19,3 +19,6 @@ export * from "./docx/index.js";
 export * from "./ui.js";
 export * from "./profiles.js";
 export * from "./uistate.js";
+export * from "./merge.js";
+export * from "./collab.js";
+export * from "./authorship.js";
