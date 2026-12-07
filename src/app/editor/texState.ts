@@ -203,19 +203,3 @@ export const texInfoField = StateField.define<TexInfo | null>({
   },
 });
 
-/** Blocks the LaTeX preview draws collapsed (the preamble, tables, comment runs) that the user opened. */
-export const toggleTexBlock = StateEffect.define<string>();
-
-export const texOpenField = StateField.define<Set<string>>({
-  create: () => new Set(),
-  update(value, tr) {
-    let next = value;
-    for (const e of tr.effects) {
-      if (!e.is(toggleTexBlock)) continue;
-      next = new Set(next);
-      if (next.has(e.value)) next.delete(e.value);
-      else next.add(e.value);
-    }
-    return next;
-  },
-});

@@ -1249,16 +1249,6 @@ textarea.rl-input {
   font-size: 0.78em;
   white-space: pre;
 }
-.cm-lp-table-done {
-  margin-left: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font: 500 11px var(--ui-font);
-  color: var(--accent);
-  background: var(--accent-soft);
-  cursor: pointer;
-  white-space: nowrap;
-}
 
 /* ------------------------------------------------------------------ source editor */
 
@@ -1585,9 +1575,6 @@ textarea.rl-input {
 .cm-lp-block {
   padding: 0.2em 0 0.6em;
 }
-.cm-lp-block.is-table {
-  padding: 0.4em 0;
-}
 .cm-lp-preamble,
 .cm-lp-frontmatter,
 .cm-lp-commentrun,
@@ -1610,18 +1597,17 @@ textarea.rl-input {
 .cm-lp-preamble {
   padding: 0.9em 1em 0.6em;
 }
+.cm-lp-preamble.is-empty,
+.cm-lp-texend {
+  min-height: 0;
+  padding: 0.35em 0.9em;
+}
 .cm-lp-pre-title {
   margin-bottom: 0.45em;
   font: 650 calc(var(--reading-size) * 1.35) / 1.25 var(--reading-font);
   letter-spacing: -0.01em;
   color: var(--fg);
   text-align: center;
-}
-.cm-lp-pre-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
 }
 .cm-lp-pre-k {
   font-size: 10.5px;
@@ -1635,10 +1621,6 @@ textarea.rl-input {
   font-family: var(--editor-font);
   font-size: 11px;
   color: var(--fg-subtle);
-}
-.cm-lp-texend {
-  padding: 0.3em 0.9em;
-  text-align: center;
 }
 .cm-lp-frontmatter {
   display: flex;
@@ -1664,16 +1646,6 @@ textarea.rl-input {
   font-size: 0.78em;
   line-height: 1.6;
   color: var(--fg-muted);
-}
-.cm-lp-texclose {
-  margin-left: 12px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  font: 500 10.5px/1.5 var(--ui-font);
-  color: var(--accent);
-  cursor: pointer;
-  user-select: none;
 }
 
 /* LaTeX syntax that stays visible: tinted while the cursor is in it, dim otherwise */
@@ -1901,12 +1873,6 @@ textarea.rl-input {
 }
 
 /* tables drawn from their tabular */
-.cm-lp-textable-wrap {
-  position: relative;
-  padding: 0.3em 0;
-  overflow-x: auto;
-  cursor: pointer;
-}
 .cm-lp-textable {
   margin: 0 auto;
   border-collapse: collapse;
@@ -1924,22 +1890,6 @@ textarea.rl-input {
 }
 .cm-lp-textable tr.rule-above td {
   border-top: 1px solid var(--fg-subtle);
-}
-.cm-lp-table-edit {
-  position: absolute;
-  top: -1.3em;
-  right: 0;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  font: 500 10.5px/1.5 var(--ui-font);
-  color: var(--accent);
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.cm-lp-textable-wrap:hover .cm-lp-table-edit {
-  opacity: 1;
 }
 
 /* the PDF pane */
@@ -2252,4 +2202,47 @@ button.rl-peek-chip:hover {
 .rl-landed-el {
   border-radius: 6px;
   animation: rl-landed 1.8s ease-out;
+}
+
+/* LaTeX tables edited in place: drawn as the paper prints them, rules instead of a box */
+.cm-lp-table.cm-lp-textable-editor .cm-lp-table-scroll {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cm-lp-table.cm-lp-textable-editor table.cm-lp-textable {
+  width: auto;
+  margin: 0 auto;
+  font-family: var(--reading-font);
+  font-size: calc(var(--reading-size) * 0.86);
+}
+.cm-lp-table.cm-lp-textable-editor th,
+.cm-lp-table.cm-lp-textable-editor td {
+  height: auto;
+  min-width: 2.5em;
+  padding: 0.28em 0.75em;
+  border-top: 0;
+  border-left: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 1em;
+  font-weight: 400;
+  white-space: normal;
+}
+.cm-lp-table.cm-lp-textable-editor tr.is-head th {
+  font-weight: 600;
+}
+.cm-lp-table.cm-lp-textable-editor tr.rule-above > * {
+  border-top: 1px solid var(--fg-subtle);
+}
+.cm-lp-table.cm-lp-textable-editor .is-sel {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--accent-soft);
+}
+.cm-lp-table.cm-lp-textable-editor .is-editing {
+  padding: 0;
+}
+.cm-lp-table.cm-lp-textable-editor .is-empty {
+  height: 1.9em;
 }

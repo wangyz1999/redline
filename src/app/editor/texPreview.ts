@@ -18,16 +18,19 @@ import {
   TEX_SIG,
   TEX_SYMBOLS,
   citeLabel,
+  parseTabular,
   readConfig,
   texColor,
   texTitle,
   type TexCmd,
   type TexEnv,
 } from "../../core/index.ts";
-import { tabularHtml, texHtml, type TexHtmlContext } from "../lib/texhtml.ts";
+import { texHtml, type TexHtmlContext } from "../lib/texhtml.ts";
 import { fmt } from "../lib/util.ts";
 import type { LPContext } from "./livePreview.ts";
-import { STYLE_CLASS, texInfoField, texOpenField, toggleTexBlock, type TexInfo } from "./texState.ts";
+import { isOpen, openAt } from "./openBlocks.ts";
+import { TexTableWidget } from "./texTableWidget.ts";
+import { STYLE_CLASS, texInfoField, type TexInfo } from "./texState.ts";
 import { BlockWidget, BulletWidget, ChipTextWidget, FoldWidget, ImageWidget, LabelWidget, MathWidget, SettingsWidget, TextWidget } from "./widgets.ts";
 
 const FLOAT_LABEL: Record<string, string> = {
@@ -57,7 +60,6 @@ const ONLY_CMDS = /^\s*(\\[a-zA-Z@]+\*?(\s*\[[^\]]*\])?(\s*\{(?:[^{}]|\{[^{}]*\}
 const LABEL_LINE = /^\s*(\\label\s*\{[^}]*\}\s*)+(%.*)?$/;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const open = (key: string) => (view: EditorView) => view.dispatch({ effects: toggleTexBlock.of(key) });
 
 export function htmlContext(info: TexInfo): TexHtmlContext {
   return { macros: info.macros, colors: info.colors, katexMacros: info.katexMacros, macrosKey: info.macrosKey, labels: info.labels, bib: info.bib };
@@ -76,38 +78,36 @@ function wholeLines(ctx: LPContext, a: number, b: number): { from: number; to: n
 // ---------------------------------------------------------------- step 1: blocks
 
 export function texBlocks(ctx: LPContext) {
-  const { state, doc, src, parsed, replaceWith, quiet } = ctx;
+  const { state, doc, src, parsed, replaceWith, quiet, ro } = ctx;
   const info = state.field(texInfoField, false);
   if (!info) return;
-  const opened = state.field(texOpenField, false) ?? new Set<string>();
   const scan = info.scan;
   const crosses = (a: number, b: number) => parsed.changes.some((c) => c.start < b && c.end > a);
   const cursorIn = (a: number, b: number) => !quiet && state.selection.ranges.some((r) => r.head > a && r.head < b);
-  const block = (key: string, a: number, b: number, html: string, cls: string, title: string): boolean => {
-    if (opened.has(key) || crosses(a, b) || cursorIn(a, b) || b <= a) return false;
-    replaceWith(a, b, Decoration.replace({ widget: new BlockWidget(key, html, cls, title, open(key)), block: true }));
+  /** A card in place of [a, b]; a click opens it as source, and it closes again when the cursor leaves. */
+  const block = (kind: string, a: number, b: number, html: string, cls: string, title: string): boolean => {
+    if (isOpen(state, kind, a, b) || crosses(a, b) || cursorIn(a, b) || b <= a) return false;
+    const len = b - a;
+    const widget = new BlockWidget(`${kind}:${len}`, html, cls, title, (view, from) => openAt(view, kind, from, len));
+    replaceWith(a, b, Decoration.replace({ widget, block: true }));
     return true;
   };
-  const closeLabel = (key: string, at: number, text: string) =>
-    ctx.out.push(Decoration.widget({ widget: new LabelWidget(text, "cm-lp-texclose", open(key)), side: 1 }).range(doc.lineAt(at).to));
 
-  // the preamble, up to and with \begin{document}
+  // the preamble, up to and with \begin{document}: the title, if there is one
   if (scan.docBegin !== null) {
     const b = doc.lineAt(scan.docBegin).to;
     const title = scan.commands.find((c) => c.name === "title" && c.start < scan.docBegin! && c.args[1]);
-    const titleHtml = title ? `<div class="cm-lp-pre-title">${texHtml(title.args[1]!.text, htmlContext(info))}</div>` : "";
-    const html = `${titleHtml}<div class="cm-lp-pre-meta"><span class="cm-lp-pre-k">Preamble</span></div>`;
-    if (!block("preamble", 0, b, html, "cm-lp-preamble", "Show the preamble")) {
+    const html = title ? `<div class="cm-lp-pre-title">${texHtml(title.args[1]!.text, htmlContext(info))}</div>` : "";
+    if (!block("preamble", 0, b, html, `cm-lp-preamble${html ? "" : " is-empty"}`, "Preamble")) {
       ctx.linesOf(0, b, "cm-lp-texsrc-line");
       ctx.code.add(0, b);
-      if (opened.has("preamble")) closeLabel("preamble", b, "Hide preamble");
     }
   }
 
   // \end{document} and what follows
   if (scan.docEnd !== null) {
     const a = doc.lineAt(scan.docEnd).from;
-    if (!block("postamble", a, doc.length, `<span class="cm-lp-pre-k">End of document</span>`, "cm-lp-texend", "\\end{document} (click to show)")) {
+    if (!block("postamble", a, doc.length, "", "cm-lp-texend", "\\end{document}")) {
       ctx.linesOf(a, doc.length, "cm-lp-texsrc-line");
       ctx.code.add(a, doc.length);
     }
@@ -121,18 +121,15 @@ export function texBlocks(ctx: LPContext) {
   // runs of two or more commented-out lines
   const full = scan.comments.filter((c) => c.full && doc.lineAt(c.start).number !== cfgLine);
   let run: typeof full = [];
-  let k = 0;
   const flush = () => {
     if (run.length >= 2) {
       const a = doc.lineAt(run[0].start).from;
       const b = run[run.length - 1].end;
       const first = src.slice(run[0].start, run[0].end).replace(/^%+\s*/, "").slice(0, 80);
-      const key = `comments:${k}`;
-      const html = `<span class="cm-lp-pre-k">% ${run.length} lines</span><span class="cm-lp-cm-first">${esc(first)}</span>`;
-      if (!block(key, a, b, html, "cm-lp-commentrun", "Commented out (click to show)") && opened.has(key)) closeLabel(key, b, "Hide");
+      const html = `<span class="cm-lp-pre-k">% ${run.length}</span><span class="cm-lp-cm-first">${esc(first)}</span>`;
+      block("comments", a, b, html, "cm-lp-commentrun", "Commented out");
     }
     run = [];
-    k++;
   };
   for (const c of full) {
     const line = doc.lineAt(c.start).number;
@@ -142,24 +139,28 @@ export function texBlocks(ctx: LPContext) {
   }
   flush();
 
-  // tables, drawn from their tabular
+  // tables: a grid edited in place, or their LaTeX while opened
   const ctxHtml = htmlContext(info);
-  let t = 0;
   for (const env of scan.envs) {
     if (!TABLE_ENVS.has(env.name)) continue;
-    const key = `table:${t++}`;
     if (scan.envs.some((o) => o !== env && TABLE_ENVS.has(o.name) && o.start < env.start && o.end > env.end)) continue;
     const lines = wholeLines(ctx, env.start, env.end);
-    const spec = env.args[env.name === "tabular" || env.name === "longtable" ? 1 : 2]?.text ?? "";
     let drawn = false;
-    if (lines && !ctx.replaced.hits(lines.from, lines.to)) {
-      const html = tabularHtml(src.slice(env.beginEnd, env.endStart), spec, ctxHtml);
-      if (html) drawn = block(key, lines.from, lines.to, `${html}<span class="cm-lp-table-edit">Edit LaTeX</span>`, "cm-lp-textable-wrap", "A table drawn from its tabular (click to edit the LaTeX)");
+    if (lines && !ctx.replaced.hits(lines.from, lines.to) && !isOpen(state, "textable", lines.from, lines.to) && !cursorIn(lines.from, lines.to)) {
+      const table = parseTabular(src, env);
+      // a change that crosses a cell boundary cannot be drawn cell by cell
+      const inside = parsed.changes.filter((c) => c.start < lines.to && c.end > lines.from);
+      const fits = inside.every((c) => table?.rows.some((r) => r.cells.some((cell) => c.start >= cell.from && c.end <= cell.to)));
+      if (table && table.rows.length && fits) {
+        const key = `${src.slice(lines.from, lines.to)}\u0000${inside.map((c) => `${c.id}:${c.start - lines.from}`).join(",")}`;
+        const widget = new TexTableWidget(table, lines.from, lines.to - lines.from, inside, ctxHtml, ro, key);
+        replaceWith(lines.from, lines.to, Decoration.replace({ widget, block: true }));
+        drawn = true;
+      }
     }
     if (!drawn) {
       ctx.linesOf(env.start, env.end, (_l, first, last) => `cm-lp-codeblock cm-lp-texcode${first ? " cm-lp-codeblock-first" : ""}${last ? " cm-lp-codeblock-last" : ""}`);
       ctx.code.add(env.start, env.end);
-      if (opened.has(key)) closeLabel(key, env.start, "Show as table");
     }
   }
 }

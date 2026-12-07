@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import type { TableOp } from "../../core/index.ts";
+import type { TableOp, TexTableOp } from "../../core/index.ts";
 
 export type TableAction = TableOp | { op: "raw" } | { op: "format" };
 
@@ -15,6 +15,10 @@ export interface WidgetHost {
   toggleTask(view: EditorView, pos: number): void;
   tableAction(view: EditorView, table: number, action: TableAction): void;
   tableCell(view: EditorView, table: number, row: number, col: number, text: string): void;
+  /** A LaTeX table, found by where its lines start: set a cell's LaTeX. */
+  texTableCell(view: EditorView, at: number, row: number, col: number, text: string): void;
+  /** A LaTeX table: change rows or columns, or open its source. */
+  texTableAction(view: EditorView, at: number, action: TexTableOp | { op: "source" }): void;
   openBudget(): void;
   /** The open document's path, for resolving the files it includes. */
   docPath(): string | null;
@@ -30,6 +34,8 @@ export const widgetHost: WidgetHost = {
   toggleTask: () => {},
   tableAction: () => {},
   tableCell: () => {},
+  texTableCell: () => {},
+  texTableAction: () => {},
   openBudget: () => {},
   docPath: () => null,
   openFile: () => {},

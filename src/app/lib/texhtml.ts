@@ -3,7 +3,7 @@
  * from its `tabular`, the title in the preamble card. Built on the core's print tree
  * (`texInline`), with math through KaTeX and citations and references labelled.
  */
-import { citeLabel, readGroup, texInline, type BibEntry, type MacroTable, type TexNode, type TexNumbers } from "../../core/index.ts";
+import { citeLabel, parse, readGroup, texInline, type BibEntry, type MacroTable, type TexNode, type TexNumbers } from "../../core/index.ts";
 import { renderTex } from "../editor/widgets.ts";
 
 export interface TexHtmlContext {
@@ -192,4 +192,32 @@ export function tabularHtml(body: string, spec: string, ctx: TexHtmlContext): st
   }
   html += "</tbody></table>";
   return count ? html : "";
+}
+
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * A LaTeX table cell's source as HTML, CriticMarkup included. `idAt(localOffset)` gives the
+ * document-wide id of the change starting there, so marks in a cell link to their cards.
+ */
+export function texCellHtml(raw: string, ctx: TexHtmlContext, idAt: (local: number) => number | undefined = () => undefined): string {
+  const { segments } = parse(raw, "latex");
+  let html = "";
+  for (const seg of segments) {
+    if (seg.type === "text") {
+      html += texHtml(seg.text, ctx);
+      continue;
+    }
+    const c = seg.change;
+    const id = idAt(c.start);
+    const attr = id === undefined ? "" : ` data-change-id="${id}"`;
+    const part = (tag: string, cls: string, text: string) => (text ? `<${tag} class="${cls}"${attr}>${texHtml(text, ctx)}</${tag}>` : "");
+    if (c.kind === "insert") html += part("ins", "cm-lp-ins", c.newText);
+    else if (c.kind === "delete") html += part("del", "cm-lp-del", c.oldText);
+    else if (c.kind === "replace") html += part("del", "cm-lp-del", c.oldText) + part("ins", "cm-lp-ins", c.newText);
+    else if (c.kind === "highlight") html += part("mark", "cm-lp-mark", c.oldText);
+    const thread = c.notes.filter((n) => n.text.trim());
+    if (thread.length) html += `<span class="cm-lp-chip mini"${attr} title="${escAttr(thread.map((n) => n.text).join("\n"))}">${thread.length}</span>`;
+  }
+  return html;
 }

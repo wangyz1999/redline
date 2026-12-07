@@ -274,7 +274,8 @@ export class BlockWidget extends WidgetType {
     readonly html: string,
     readonly cls: string,
     readonly title: string,
-    readonly onOpen: (view: EditorView) => void,
+    /** Opens the block; `from` is where it starts now (the widget may outlive edits above it). */
+    readonly onOpen: (view: EditorView, from: number) => void,
   ) {
     super();
   }
@@ -285,7 +286,7 @@ export class BlockWidget extends WidgetType {
     // the space around the box is the wrapper's padding: CodeMirror measures heights
     // without margins, so a margin would shift every position below the block
     const wrap = document.createElement("div");
-    wrap.className = `cm-lp-block${this.cls.includes("cm-lp-textable-wrap") ? " is-table" : ""}`;
+    wrap.className = "cm-lp-block";
     const el = document.createElement("div");
     el.className = this.cls;
     el.innerHTML = this.html;
@@ -294,7 +295,7 @@ export class BlockWidget extends WidgetType {
     el.addEventListener("mousedown", (e) => {
       if ((e.target as HTMLElement).closest("a")) return;
       e.preventDefault();
-      this.onOpen(view);
+      this.onOpen(view, view.posAtDOM(wrap));
     });
     wrap.append(el);
     return wrap;

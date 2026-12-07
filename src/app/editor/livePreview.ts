@@ -22,7 +22,7 @@ import { docLang } from "./langFacet.ts";
 import { widgetHost } from "./host.ts";
 import { TableWidget } from "./tableWidget.ts";
 import { texBlocks, texInline } from "./texPreview.ts";
-import { texOpenField, toggleTexBlock } from "./texState.ts";
+import { isOpen, openAt } from "./openBlocks.ts";
 import {
   BlockWidget,
   BulletWidget,
@@ -37,23 +37,6 @@ import {
   PilcrowWidget,
   SettingsWidget,
 } from "./widgets.ts";
-
-/** Show one table (by its 1-based start line) as raw markdown, or render it again. */
-export const toggleRawTable = StateEffect.define<number>();
-
-export const rawTablesField = StateField.define<Set<number>>({
-  create: () => new Set(),
-  update(value, tr) {
-    let next = value;
-    for (const e of tr.effects) {
-      if (!e.is(toggleRawTable)) continue;
-      next = new Set(next);
-      if (next.has(e.value)) next.delete(e.value);
-      else next.add(e.value);
-    }
-    return next;
-  },
-});
 
 /** Whether the editor has focus: syntax is only revealed around the cursor while it does. */
 export const setFocused = StateEffect.define<boolean>();
@@ -280,7 +263,7 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
   if (!fm) return null;
   const { state, doc, src, parsed } = ctx;
   const to = doc.lineAt(Math.max(0, fm[1] - 1)).to;
-  const opened = state.field(texOpenField, false)?.has("frontmatter");
+  const opened = isOpen(state, "frontmatter", 0, to);
   const crosses = parsed.changes.some((c) => c.start < to && c.end > 0);
   const inside = !ctx.quiet && state.selection.ranges.some((r) => r.head > 0 && r.head < to);
   if (!opened && !crosses && !inside) {
@@ -294,20 +277,10 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
       .slice(0, 8)
       .map((m) => `<span class="cm-lp-fm-row"><span class="cm-lp-fm-k">${esc(m[1])}</span>${esc(m[2].replace(/^["']|["']$/g, ""))}</span>`)
       .join("");
-    const html = `<span class="cm-lp-pre-k">Front matter</span>${rows}`;
-    const widget = new BlockWidget("frontmatter", html, "cm-lp-frontmatter", "Show front matter", (view) =>
-      view.dispatch({ effects: toggleTexBlock.of("frontmatter") }),
-    );
+    const widget = new BlockWidget(`frontmatter:${to}`, rows, "cm-lp-frontmatter", "Front matter", (view, from) => openAt(view, "frontmatter", from, to));
     ctx.replaceWith(0, to, Decoration.replace({ widget, block: true }));
   } else {
     ctx.linesOf(0, to, "cm-lp-texsrc-line");
-    if (opened)
-      ctx.out.push(
-        Decoration.widget({
-          widget: new LabelWidget("Hide", "cm-lp-texclose", (view) => view.dispatch({ effects: toggleTexBlock.of("frontmatter") })),
-          side: 1,
-        }).range(doc.lineAt(to).to),
-      );
   }
   return [0, to];
 }
@@ -329,7 +302,6 @@ function markdown(ctx: LPContext) {
   const fm = frontMatterStep(ctx);
 
   // 1. Tables: one widget each, unless shown as markdown.
-  const rawTables = state.field(rawTablesField, false) ?? new Set<number>();
   findTables(src).forEach((t, index) => {
     // a change that runs into the table from outside (a whole table suggested at once)
     // cannot be drawn cell by cell: show those lines as marked-up markdown instead
@@ -338,16 +310,8 @@ function markdown(ctx: LPContext) {
       linesOf(t.start, t.end, "cm-lp-table-raw");
       return;
     }
-    if (rawTables.has(t.startLine) && !ro) {
+    if (isOpen(state, "mdtable", t.start, t.end) && !ro) {
       linesOf(t.start, t.end, "cm-lp-table-raw");
-      out.push(
-        Decoration.widget({
-          widget: new LabelWidget("Show as table", "cm-lp-table-done", (view) =>
-            view.dispatch({ effects: toggleRawTable.of(t.startLine) }),
-          ),
-          side: 1,
-        }).range(doc.line(t.startLine).to),
-      );
       return;
     }
     const inside = parsed.changes.filter((c) => c.start >= t.start - 1 && c.start < t.end);
@@ -661,5 +625,5 @@ export const livePreviewHandlers = EditorView.domEventHandlers({
 });
 
 export function livePreview() {
-  return [focusedField, focusTracker, rawTablesField, livePreviewField, livePreviewHandlers];
+  return [focusedField, focusTracker, livePreviewField, livePreviewHandlers];
 }

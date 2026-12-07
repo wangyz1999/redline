@@ -42,7 +42,8 @@ import { docLang } from "./langFacet.ts";
 import { livePreview } from "./livePreview.ts";
 import { peekExtension, type PeekHost } from "./peek.ts";
 import { clippedSelection } from "./selection.ts";
-import { texInfoField, texOpenField, texProjectField } from "./texState.ts";
+import { openBlocks } from "./openBlocks.ts";
+import { texInfoField, texProjectField } from "./texState.ts";
 import { deleteAcrossMarkup, protectMarkup, suggestingFilter, type SuggestHost } from "./suggesting.ts";
 
 export interface EditorHost extends SuggestHost, PeekHost {
@@ -95,8 +96,8 @@ const texFolding = foldService.of((state, lineStart, lineEnd) => {
 
 /** What a document's language brings: its parser and what the editors know about it. */
 function language(lang: Lang): Extension[] {
-  if (lang === "latex") return [docLang.of("latex"), StreamLanguage.define(stex), texProjectField, texInfoField, texOpenField, texFolding];
-  return [docLang.of("markdown"), markdown({ base: markdownLanguage }), texOpenField];
+  if (lang === "latex") return [docLang.of("latex"), StreamLanguage.define(stex), texProjectField, texInfoField, openBlocks, texFolding];
+  return [docLang.of("markdown"), markdown({ base: markdownLanguage }), openBlocks];
 }
 
 /** Images pasted or dropped into the editor are uploaded next to the document. */

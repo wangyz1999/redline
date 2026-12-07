@@ -32,14 +32,18 @@ import {
   originalText,
   parse,
   reject,
+  parseTabular,
   removeNote,
   reply,
   resolve,
+  setCellEdit,
   suggestRowDelete,
+  tableOpEdits,
   suggestRowInsert,
   writeConfig,
   type Config,
   type Lang,
+  type TexTableOp,
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type SaveReason } from "../lib/api.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
@@ -62,7 +66,7 @@ import { toast } from "../lib/toast.ts";
 import { basename } from "../lib/util.ts";
 import { setActive, setFresh } from "../editor/critic.ts";
 import { widgetHost, type TableAction } from "../editor/host.ts";
-import { toggleRawTable } from "../editor/livePreview.ts";
+import { openAt } from "../editor/openBlocks.ts";
 import { flashLines, headingForAnchor, keyAt, targetRect, type PeekTarget } from "../editor/peek.ts";
 import { resolveInput } from "../editor/texPreview.ts";
 import { setTexProject, texInfoField } from "../editor/texState.ts";
@@ -186,6 +190,8 @@ export class Controller implements EditorHost {
     widgetHost.toggleTask = (_view, pos) => this.toggleTask(pos);
     widgetHost.tableAction = (_view, index, action) => this.tableAction(index, action);
     widgetHost.tableCell = (_view, index, row, col, text) => this.tableCell(index, row, col, text);
+    widgetHost.texTableCell = (view, at, row, col, text) => this.texTableCell(view, at, row, col, text);
+    widgetHost.texTableAction = (view, at, action) => this.texTableAction(view, at, action);
     widgetHost.docPath = () => this.snap.path;
     widgetHost.openFile = (path) => this.emit("openFile", { path });
     setAssetDoc(() => this.snap.path);
@@ -1161,7 +1167,7 @@ export class Controller implements EditorHost {
     const found = findTables(src)[index];
     if (!found) return;
     if (action.op === "raw") {
-      this.docView.dispatch({ effects: toggleRawTable.of(found.startLine) });
+      openAt(this.docView, "mdtable", found.start, found.end - found.start);
       return;
     }
     if (action.op === "format") {
@@ -1196,6 +1202,51 @@ export class Controller implements EditorHost {
       changes: { from, to, insert },
       userEvent: "input.table",
       annotations: [reasonAnn.of("edit")],
+    });
+  }
+
+  /** The LaTeX table whose lines start at `at` in `view` (the editing view's text). */
+  private texTableAt(view: EditorView, at: number) {
+    const info = view.state.field(texInfoField, false);
+    if (!info) return null;
+    const src = view.state.doc.toString();
+    const lineEnd = view.state.doc.lineAt(Math.min(at, src.length)).to;
+    const env = info.scan.envs.find((e) => e.start >= at && e.start <= lineEnd && parseTabular(src, e));
+    return env ? { src, env, table: parseTabular(src, env)! } : null;
+  }
+
+  private texTableCell(view: EditorView, at: number, row: number, col: number, text: string) {
+    if (view !== this.docView) return;
+    const found = this.texTableAt(view, at);
+    if (!found) return;
+    const edit = setCellEdit(found.src, found.table, row, col, clean(text));
+    if (!edit) return;
+    // typed, so suggesting mode makes it a suggestion inside the cell
+    view.dispatch({ changes: edit, userEvent: "input.table", annotations: [reasonAnn.of("edit")] });
+  }
+
+  private texTableAction(view: EditorView, at: number, action: TexTableOp | { op: "source" }) {
+    const found = this.texTableAt(view, at);
+    if (!found) return;
+    if (action.op === "source") {
+      const line = view.state.doc.lineAt(found.env.start);
+      const end = view.state.doc.lineAt(found.env.end).to;
+      openAt(view, "textable", line.from, end - line.from);
+      return;
+    }
+    if (view !== this.docView) return;
+    if (this.suggesting()) {
+      toast({ tone: "info", title: "Rows and columns change in Editing mode" });
+      return;
+    }
+    const edits = tableOpEdits(found.src, found.table, action);
+    if ("error" in edits) {
+      toast({ tone: "info", title: edits.error });
+      return;
+    }
+    view.dispatch({
+      changes: edits,
+      annotations: [bypass.of(true), reasonAnn.of("format"), Transaction.userEvent.of("page.format"), isolateHistory.of("full")],
     });
   }
 
