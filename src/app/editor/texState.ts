@@ -9,6 +9,7 @@ import {
   harvestColors,
   harvestMacros,
   numberTex,
+  parseTexBib,
   scanTex,
   texHeadings,
   texInline,
@@ -173,6 +174,8 @@ function compute(state: EditorState): TexInfo {
   const hasInputs = scan.commands.some((c) => c.name === "input" || c.name === "include" || c.name === "subfile");
   const selfContained = scan.docBegin !== null && !hasInputs;
   const labels = selfContained ? { ...(project?.labels ?? {}), ...numbers.labels } : { ...numbers.labels, ...(project?.labels ?? {}) };
+  const projectBib = Object.entries(project?.bib ?? {}).filter(([, entry]) => !(selfContained && entry.type === "bibitem" && entry.file === project?.root));
+  const bib = { ...Object.fromEntries(projectBib), ...parseTexBib(src, scan, macros) };
   const km = katexMacros(macros);
   const views: Record<string, MacroView> = {};
   for (const def of Object.values(macros)) {
@@ -186,7 +189,7 @@ function compute(state: EditorState): TexInfo {
     numbers,
     headings: texHeadings(scan),
     labels,
-    bib: project?.bib ?? {},
+    bib,
     selfContained,
     katexMacros: km,
     macrosKey: JSON.stringify(km),
@@ -203,18 +206,29 @@ export const texInfoField = StateField.define<TexInfo | null>({
   },
 });
 
-/** Blocks the LaTeX preview draws collapsed (the preamble, tables, comment runs) that the user opened. */
+/** Blocks whose source the user explicitly opened. */
 export const toggleTexBlock = StateEffect.define<string>();
+export const dismissTexBlocks = StateEffect.define<readonly string[]>();
 
-export const texOpenField = StateField.define<Set<string>>({
-  create: () => new Set(),
+export const texOpenField = StateField.define<{ opened: ReadonlySet<string>; dismissed: ReadonlySet<string> }>({
+  create: () => ({ opened: new Set(), dismissed: new Set() }),
   update(value, tr) {
-    let next = value;
+    const moved = tr.selection && !tr.newSelection.eq(tr.startState.selection);
+    let next = moved && value.dismissed.size ? { ...value, dismissed: new Set<string>() } : value;
     for (const e of tr.effects) {
-      if (!e.is(toggleTexBlock)) continue;
-      next = new Set(next);
-      if (next.has(e.value)) next.delete(e.value);
-      else next.add(e.value);
+      if (e.is(toggleTexBlock)) {
+        const opened = new Set(next.opened);
+        if (!opened.delete(e.value)) opened.add(e.value);
+        next = { ...next, opened };
+      } else if (e.is(dismissTexBlocks)) {
+        const opened = new Set(next.opened);
+        const dismissed = new Set(next.dismissed);
+        for (const key of e.value) {
+          opened.delete(key);
+          dismissed.add(key);
+        }
+        next = { opened, dismissed };
+      }
     }
     return next;
   },

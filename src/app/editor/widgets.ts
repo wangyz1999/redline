@@ -267,7 +267,7 @@ export class ChipTextWidget extends WidgetType {
   }
 }
 
-/** A collapsed block (the preamble, a run of comments) or rendered HTML (a table); click to open. */
+/** Collapsed source or rendered HTML that opens for editing. */
 export class BlockWidget extends WidgetType {
   constructor(
     readonly key: string,
@@ -275,27 +275,34 @@ export class BlockWidget extends WidgetType {
     readonly cls: string,
     readonly title: string,
     readonly onOpen: (view: EditorView) => void,
+    readonly inline = false,
   ) {
     super();
   }
   eq(o: BlockWidget) {
-    return o.key === this.key && o.html === this.html && o.cls === this.cls;
+    return o.key === this.key && o.html === this.html && o.cls === this.cls && o.title === this.title && o.inline === this.inline;
   }
   toDOM(view: EditorView) {
-    // the space around the box is the wrapper's padding: CodeMirror measures heights
-    // without margins, so a margin would shift every position below the block
-    const wrap = document.createElement("div");
-    wrap.className = `cm-lp-block${this.cls.includes("cm-lp-textable-wrap") ? " is-table" : ""}`;
-    const el = document.createElement("div");
+    const el: HTMLElement = document.createElement(this.inline ? "span" : "div");
     el.className = this.cls;
     el.innerHTML = this.html;
     el.title = this.title;
     el.setAttribute("role", "button");
+    el.tabIndex = 0;
     el.addEventListener("mousedown", (e) => {
       if ((e.target as HTMLElement).closest("a")) return;
       e.preventDefault();
       this.onOpen(view);
     });
+    el.addEventListener("keydown", (e) => {
+      if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      this.onOpen(view);
+    });
+    if (this.inline) return el;
+    // CodeMirror measures block heights without margins.
+    const wrap = document.createElement("div");
+    wrap.className = `cm-lp-block${this.cls.includes("cm-lp-textable-wrap") ? " is-table" : ""}`;
     wrap.append(el);
     return wrap;
   }

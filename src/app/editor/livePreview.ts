@@ -11,7 +11,7 @@
  * parse, since block widgets and hidden line breaks may only come from state.
  */
 import { foldedRanges, syntaxTree } from "@codemirror/language";
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import { EditorState, RangeSet, StateEffect, StateField, type Range, type Text } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import { findTables, frontMatterRange, isSuggestion, readConfig } from "../../core/index.ts";
@@ -22,7 +22,7 @@ import { docLang } from "./langFacet.ts";
 import { widgetHost } from "./host.ts";
 import { TableWidget } from "./tableWidget.ts";
 import { texBlocks, texInline } from "./texPreview.ts";
-import { texOpenField, toggleTexBlock } from "./texState.ts";
+import { dismissTexBlocks, texOpenField, toggleTexBlock } from "./texState.ts";
 import {
   BlockWidget,
   BulletWidget,
@@ -66,9 +66,16 @@ const focusedField = StateField.define<boolean>({
 });
 const focusTracker = EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing));
 
+interface OpenTexBlock {
+  key: string;
+  from: number;
+  to: number;
+}
+
 interface LP {
   decos: DecorationSet;
   atomic: RangeSet<Decoration>;
+  openTexBlocks: OpenTexBlock[];
 }
 
 const HIDE = Decoration.replace({});
@@ -126,6 +133,7 @@ export interface LPContext {
   quiet: boolean;
   out: Range<Decoration>[];
   atomic: Range<Decoration>[];
+  openTexBlocks: OpenTexBlock[];
   /** Widgets: nothing else may decorate inside. */
   replaced: Intervals;
   /** Hidden CriticMarkup delimiters. */
@@ -170,6 +178,7 @@ function context(state: EditorState): LPContext {
     quiet,
     out,
     atomic,
+    openTexBlocks: [],
     replaced,
     delims,
     code: new Intervals(),
@@ -280,7 +289,7 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
   if (!fm) return null;
   const { state, doc, src, parsed } = ctx;
   const to = doc.lineAt(Math.max(0, fm[1] - 1)).to;
-  const opened = state.field(texOpenField, false)?.has("frontmatter");
+  const opened = state.field(texOpenField, false)?.opened.has("frontmatter");
   const crosses = parsed.changes.some((c) => c.start < to && c.end > 0);
   const inside = !ctx.quiet && state.selection.ranges.some((r) => r.head > 0 && r.head < to);
   if (!opened && !crosses && !inside) {
@@ -319,7 +328,7 @@ function compute(state: EditorState): LP {
     criticStep(ctx);
     texInline(ctx);
   } else markdown(ctx);
-  return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true) };
+  return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true), openTexBlocks: ctx.openTexBlocks };
 }
 
 function markdown(ctx: LPContext) {
@@ -646,6 +655,51 @@ export const livePreviewField = StateField.define<LP>({
   ],
 });
 
+const dismissTexOnOutsideClick = ViewPlugin.fromClass(class {
+  private readonly doc: Document | null;
+  private press: { id: number; x: number; y: number; keys: string[] } | null = null;
+  private frame = 0;
+
+  constructor(readonly view: EditorView) {
+    this.doc = view.state.facet(docLang) === "latex" ? view.dom.ownerDocument : null;
+    this.doc?.addEventListener("pointerdown", this.pointerDown, true);
+    this.doc?.addEventListener("pointerup", this.pointerUp, true);
+  }
+
+  private pointerDown = (event: PointerEvent) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    this.press = null;
+    const { openTexBlocks } = this.view.state.field(livePreviewField);
+    if (!openTexBlocks.length) return;
+    const { clientX: x, clientY: y } = event;
+    const hit = this.view.contentDOM.contains(event.target as Node)
+      ? this.view.posAndSideAtCoords({ x, y })
+      : null;
+    const pos = hit && (hit.assoc < 0 ? hit.pos - 1 : hit.pos);
+    const keys = openTexBlocks.filter((block) => pos === null || pos < block.from || pos >= block.to).map((block) => block.key);
+    if (keys.length) this.press = { id: event.pointerId, x, y, keys };
+  };
+
+  private pointerUp = (event: PointerEvent) => {
+    const press = this.press;
+    if (!press || press.id !== event.pointerId) return;
+    this.press = null;
+    if (Math.hypot(press.x - event.clientX, press.y - event.clientY) > 5) return;
+    // Let the click place the caret or activate a widget before folding can move it.
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.view.dispatch({ effects: dismissTexBlocks.of(press.keys) });
+    });
+  };
+
+  destroy() {
+    this.doc?.removeEventListener("pointerdown", this.pointerDown, true);
+    this.doc?.removeEventListener("pointerup", this.pointerUp, true);
+    if (this.frame) cancelAnimationFrame(this.frame);
+  }
+});
+
 /** Ctrl/Cmd+click opens links; a click elsewhere on a change selects it. */
 export const livePreviewHandlers = EditorView.domEventHandlers({
   mousedown(e) {
@@ -661,5 +715,5 @@ export const livePreviewHandlers = EditorView.domEventHandlers({
 });
 
 export function livePreview() {
-  return [focusedField, focusTracker, rawTablesField, livePreviewField, livePreviewHandlers];
+  return [focusedField, focusTracker, rawTablesField, livePreviewField, dismissTexOnOutsideClick, livePreviewHandlers];
 }

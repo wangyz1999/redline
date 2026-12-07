@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { argKeys, cleanLine, closestKeys, harvestMacros, labelTarget, macroDefs, numberTex, parseBib, refUses, scanTex } from "../src/core/index.js";
+import { argKeys, citeLabel, cleanLine, closestKeys, harvestMacros, labelTarget, macroDefs, numberTex, parseBib, parseTexBib, refUses, scanTex } from "../src/core/index.js";
 
 const DOC = String.raw`\documentclass{article}
 \newcommand{\model}{\textsc{Atlas}\xspace}
@@ -142,5 +142,37 @@ describe("bibliography details", () => {
   });
   it("records where each entry starts", () => {
     expect(bib.lee2024.at).toBeGreaterThan(0);
+  });
+});
+
+describe("inline LaTeX bibliographies", () => {
+  const source = String.raw`
+\bibitem{stray} Outside the bibliography.
+\begin{thebibliography}{9}
+% \bibitem{commented}
+\bibitem{first} A. Author, \emph{First work}.
+\bibitem[Custom]{custom} A \textbf{custom} entry
+  on two lines.
+\bibitem{second} B. Author, {~~Draft~>Second~~} work.
+\end{thebibliography}
+\begin{thebibliography}{9}
+\bibitem[Example et~al.(2024a)Example and Sample]{example} Third work.
+\bibitem{other} Fourth work.
+\end{thebibliography}
+`;
+  const bib = parseTexBib(source);
+
+  it("keeps labels, formatted entry text and source locations", () => {
+    expect(Object.keys(bib)).toEqual(["first", "custom", "second", "example", "other"]);
+    expect(bib.first).toMatchObject({ label: "1", text: "A. Author, First work.", at: source.indexOf("\\bibitem{first}") });
+    expect(bib.custom).toMatchObject({ label: "Custom", text: "A custom entry on two lines." });
+    expect(bib.second).toMatchObject({ label: "2", text: "B. Author, Second work." });
+    expect(bib.other.label).toBe("1");
+  });
+
+  it("renders numbered, custom and author–year citations", () => {
+    expect(citeLabel("cite", ["second", "custom", "missing"], bib)).toEqual({ text: "[2, Custom, ?missing]", missing: ["missing"] });
+    expect(citeLabel("citenum", ["first"], bib).text).toBe("1");
+    expect(citeLabel("citet", ["example"], bib).text).toBe("Example et al. (2024a)");
   });
 });

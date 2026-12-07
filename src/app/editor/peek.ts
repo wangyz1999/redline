@@ -98,7 +98,7 @@ export function targetAt(state: EditorState, pos: number): PeekTarget | null {
 }
 
 /** Widgets that stand for more than one target, or for none: never peeked as a whole. */
-const SKIP = ".cm-lp-preamble, .cm-lp-commentrun, .cm-lp-frontmatter, .cm-lp-textable, .cm-gutters, .cm-lp-math-block, .cm-lp-math-display";
+const SKIP = ".cm-lp-preamble, .cm-lp-commentrun, .cm-lp-frontmatter, .cm-lp-texfold, .cm-lp-textable, .cm-gutters, .cm-lp-math-block, .cm-lp-math-display";
 /** Widgets that are one target: their box is the anchor. */
 const CHIP = ".cm-lp-cite, .cm-lp-ref, .cm-lp-inputchip, .cm-lp-image, .cm-lp-teximage, .cm-lp-link, .cm-lp-macro";
 

@@ -20,6 +20,7 @@ import {
   macroDefs,
   numberTex,
   parseBib,
+  parseTexBib,
   refUses,
   scanTex,
   texBibFiles,
@@ -174,9 +175,12 @@ export async function readProject(file: string): Promise<TexProject> {
   const defs: Record<string, TexLoc> = {};
   for (const [name, at] of Object.entries(macroDefs(full))) defs[name] = locate(at);
   const bibFiles = texBibFiles(scan).map((b) => path.resolve(rootDir, b));
-  const bib: Record<string, BibEntry> = {};
+  const bib: Record<string, BibEntry> = Object.create(null);
   for (const b of bibFiles) {
     for (const e of Object.values(parseBib(await readText(b).catch(() => "")))) bib[e.key] = { ...e, file: b };
+  }
+  for (const entry of Object.values(parseTexBib(full, scan, macros))) {
+    bib[entry.key] = { ...entry, ...locate(entry.at) };
   }
   const project: TexProject = {
     root,
