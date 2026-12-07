@@ -6,7 +6,7 @@
  * User macros are expanded by substituting their arguments, a few levels deep, so
  * `\newcommand{\model}{\textsc{Atlas}\xspace}` reads as "Atlas" in small capitals.
  */
-import { DINGS, MATH_ENVS, TEX_SIG, TEX_SYMBOLS, VERBATIM_ENVS, readGroup, texColor, type MacroDef, type MacroTable } from "./tex.js";
+import { DINGS, MATH_ENVS, TEX_FONT_STYLES, TEX_SIG, TEX_SYMBOLS, VERBATIM_ENVS, readGroup, texColor, type MacroDef, type MacroTable } from "./tex.js";
 
 export type TexStyle = "b" | "i" | "tt" | "sc" | "u" | "s" | "sup" | "sub" | "sf" | "rm" | "color";
 
@@ -38,22 +38,6 @@ export const STYLE_CMDS: Record<string, TexStyle> = {
   st: "s",
   textsuperscript: "sup",
   textsubscript: "sub",
-};
-
-const DECLARATIONS: Record<string, TexStyle> = {
-  bf: "b",
-  bfseries: "b",
-  it: "i",
-  itshape: "i",
-  em: "i",
-  sl: "i",
-  slshape: "i",
-  tt: "tt",
-  ttfamily: "tt",
-  sc: "sc",
-  scshape: "sc",
-  sffamily: "sf",
-  sf: "sf",
 };
 
 const CITE = /^(cite|citep|citet|citealp|citealt|citeauthor|citeyear|citeyearpar|citenum|parencite|textcite|autocite|footcite)$/;
@@ -170,9 +154,9 @@ export function texInline(src: string, opts: InlineOptions = {}, depth = 0): Tex
       }
       let inner = src.slice(i + 1, close - 1);
       const decl = /^\s*\\([a-zA-Z]+)\b\s*/.exec(inner);
-      if (decl && DECLARATIONS[decl[1]]) {
+      if (decl && Object.hasOwn(TEX_FONT_STYLES, decl[1])) {
         inner = inner.slice(decl[0].length);
-        push({ t: "style", style: DECLARATIONS[decl[1]], kids: sub(inner) });
+        push({ t: "style", style: TEX_FONT_STYLES[decl[1]], kids: sub(inner) });
       } else if (decl && decl[1] === "color") {
         const g = /^\s*\\color\s*\{([^}]*)\}\s*/.exec(inner);
         if (g) push({ t: "style", style: "color", color: opts.colors?.[g[1].trim()] ?? g[1].trim(), kids: sub(inner.slice(g[0].length)) });

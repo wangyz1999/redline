@@ -11,7 +11,7 @@
  * parse, since block widgets and hidden line breaks may only come from state.
  */
 import { foldedRanges, syntaxTree } from "@codemirror/language";
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import { EditorState, RangeSet, StateEffect, StateField, type Range, type Text } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import { findTables, frontMatterRange, isSuggestion, readConfig } from "../../core/index.ts";
@@ -23,7 +23,7 @@ import { widgetHost } from "./host.ts";
 import { TableWidget } from "./tableWidget.ts";
 import { texBlocks, texInline } from "./texPreview.ts";
 import { typstBlocks, typstInline } from "./typstPreview.ts";
-import { isOpen, openAt } from "./openBlocks.ts";
+import { dismissBlocks, isDismissed, isOpen, openAt, type OpenBlock } from "./openBlocks.ts";
 import {
   BlockWidget,
   BulletWidget,
@@ -53,6 +53,8 @@ const focusTracker = EditorView.focusChangeEffect.of((_state, focusing) => setFo
 interface LP {
   decos: DecorationSet;
   atomic: RangeSet<Decoration>;
+  /** Blocks showing their source (opened, or the cursor is in them): a click outside closes them. */
+  shownOpen: OpenBlock[];
 }
 
 const HIDE = Decoration.replace({});
@@ -110,6 +112,8 @@ export interface LPContext {
   quiet: boolean;
   out: Range<Decoration>[];
   atomic: Range<Decoration>[];
+  /** Blocks showing their source (opened, or the cursor is in them): a click outside closes them. */
+  shownOpen: OpenBlock[];
   /** Widgets: nothing else may decorate inside. */
   replaced: Intervals;
   /** Hidden CriticMarkup delimiters. */
@@ -154,6 +158,7 @@ function context(state: EditorState): LPContext {
     quiet,
     out,
     atomic,
+    shownOpen: [],
     replaced,
     delims,
     code: new Intervals(),
@@ -266,7 +271,8 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
   const to = doc.lineAt(Math.max(0, fm[1] - 1)).to;
   const opened = isOpen(state, "frontmatter", 0, to);
   const crosses = parsed.changes.some((c) => c.start < to && c.end > 0);
-  const inside = !ctx.quiet && state.selection.ranges.some((r) => r.head > 0 && r.head < to);
+  const inside = !ctx.quiet && !isDismissed(state, "frontmatter", 0, to) && state.selection.ranges.some((r) => r.head > 0 && r.head < to);
+  if (opened || inside) ctx.shownOpen.push({ kind: "frontmatter", from: 0, to });
   if (!opened && !crosses && !inside) {
     const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const rows = src
@@ -301,7 +307,7 @@ function compute(state: EditorState): LP {
     criticStep(ctx);
     settingsStep(ctx);
   } else markdown(ctx);
-  return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true) };
+  return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true), shownOpen: ctx.shownOpen };
 }
 
 /** The settings comment as one quiet line. */
@@ -381,6 +387,7 @@ function markdown(ctx: LPContext) {
       return;
     }
     if (isOpen(state, "mdtable", t.start, t.end) && !ro) {
+      ctx.shownOpen.push({ kind: "mdtable", from: t.start, to: t.end });
       linesOf(t.start, t.end, "cm-lp-table-raw");
       return;
     }
@@ -683,6 +690,55 @@ export const livePreviewField = StateField.define<LP>({
   ],
 });
 
+/**
+ * A click outside a block that shows its source closes it. It runs after the click, so the
+ * click places the caret or activates a widget before the block folds and moves the text;
+ * a drag (selecting text) closes nothing.
+ */
+const closeOnOutsideClick = ViewPlugin.fromClass(
+  class {
+    private readonly doc: Document;
+    private press: { id: number; x: number; y: number; blocks: OpenBlock[] } | null = null;
+    private frame = 0;
+
+    constructor(readonly view: EditorView) {
+      this.doc = view.dom.ownerDocument;
+      this.doc.addEventListener("pointerdown", this.pointerDown, true);
+      this.doc.addEventListener("pointerup", this.pointerUp, true);
+    }
+
+    private pointerDown = (event: PointerEvent) => {
+      this.press = null;
+      if (event.button !== 0 || !event.isPrimary) return;
+      const { shownOpen } = this.view.state.field(livePreviewField);
+      if (!shownOpen.length) return;
+      const { clientX: x, clientY: y } = event;
+      const hit = this.view.contentDOM.contains(event.target as Node) ? this.view.posAndSideAtCoords({ x, y }) : null;
+      const pos = hit && (hit.assoc < 0 ? hit.pos - 1 : hit.pos);
+      const blocks = shownOpen.filter((b) => pos === null || pos < b.from || pos >= b.to);
+      if (blocks.length) this.press = { id: event.pointerId, x, y, blocks };
+    };
+
+    private pointerUp = (event: PointerEvent) => {
+      const press = this.press;
+      if (!press || press.id !== event.pointerId) return;
+      this.press = null;
+      if (Math.hypot(press.x - event.clientX, press.y - event.clientY) > 5) return;
+      cancelAnimationFrame(this.frame);
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0;
+        this.view.dispatch({ effects: dismissBlocks.of(press.blocks) });
+      });
+    };
+
+    destroy() {
+      this.doc.removeEventListener("pointerdown", this.pointerDown, true);
+      this.doc.removeEventListener("pointerup", this.pointerUp, true);
+      if (this.frame) cancelAnimationFrame(this.frame);
+    }
+  },
+);
+
 /** Ctrl/Cmd+click opens links; a click elsewhere on a change selects it. */
 export const livePreviewHandlers = EditorView.domEventHandlers({
   mousedown(e) {
@@ -698,5 +754,5 @@ export const livePreviewHandlers = EditorView.domEventHandlers({
 });
 
 export function livePreview() {
-  return [focusedField, focusTracker, livePreviewField, livePreviewHandlers];
+  return [focusedField, focusTracker, livePreviewField, closeOnOutsideClick, livePreviewHandlers];
 }

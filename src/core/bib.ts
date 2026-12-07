@@ -2,6 +2,8 @@
  * BibTeX, just enough to label citations the way an author-year style prints them:
  * `\citet{wang2025}` reads "Wang et al. (2025)" and `\citep` "(Wang et al., 2025)".
  */
+import { cleanText } from "./critic.js";
+import { scanTex, type MacroTable, type TexScan } from "./tex.js";
 import { texTitle } from "./texrender.js";
 
 export interface BibEntry {
@@ -19,9 +21,13 @@ export interface BibEntry {
   url?: string;
   /** The arXiv identifier, when the entry has one. */
   arxiv?: string;
-  /** Offset of the entry's `@` in its file. */
+  /** An explicit or automatically numbered label from a LaTeX bibliography. */
+  label?: string;
+  /** Plain text of a manually formatted bibliography entry. */
+  text?: string;
+  /** Offset of the entry's opening command or `@` in its file. */
   at?: number;
-  /** The `.bib` file, for the bibliography of a project. */
+  /** The source file, for the bibliography of a project. */
   file?: string;
 }
 
@@ -169,6 +175,37 @@ export function parseBib(src: string): Record<string, BibEntry> {
   return out;
 }
 
+/** Read the entries of each LaTeX `thebibliography` in document order. */
+export function parseTexBib(src: string, scan: TexScan = scanTex(src), macros?: MacroTable): Record<string, BibEntry & { at: number }> {
+  const envs = scan.envs.filter((e) => e.name === "thebibliography");
+  if (!envs.length) return {};
+  const items = scan.commands.filter((c) => c.name === "bibitem" && c.args[1]?.text.trim());
+  const out: [string, BibEntry & { at: number }][] = [];
+  for (const env of envs) {
+    const entries = items.filter((c) => c.start >= env.beginEnd && c.start < env.endStart);
+    let number = 0;
+    for (const [i, c] of entries.entries()) {
+      const key = c.args[1]!.text.trim();
+      const optional = c.args[0] ? texTitle(c.args[0].text, macros) : "";
+      // Natbib uses `[Short authors(year)Long authors]` for author–year citations.
+      const authorYear = /^(.+?)\s*\((\d{4}[a-z]?)\)/i.exec(optional);
+      const body = src.slice(c.end, entries[i + 1]?.start ?? env.endStart);
+      const entry: BibEntry & { at: number } = {
+        key,
+        type: "bibitem",
+        authors: authorYear ? [authorYear[1].trim()] : [],
+        year: authorYear?.[2] ?? "",
+        title: "",
+        text: texTitle(cleanText(body, "latex"), macros),
+        at: c.start,
+      };
+      if (!authorYear) entry.label = optional || String(++number);
+      out.push([key, entry]);
+    }
+  }
+  return Object.fromEntries(out);
+}
+
 /** "Wang", "Wang and Lee", "Wang et al." */
 export function authorLabel(e: BibEntry): string {
   const a = e.authors.filter((x) => x.toLowerCase() !== "others");
@@ -180,10 +217,17 @@ export function authorLabel(e: BibEntry): string {
 
 /** How a citation command prints its keys, given the entries known (unknown keys print as `?key`). */
 export function citeLabel(cmd: string, keys: string[], bib: Record<string, BibEntry>): { text: string; missing: string[] } {
-  const missing = keys.filter((k) => !bib[k]);
+  const missing = keys.filter((k) => !Object.hasOwn(bib, k));
+  const labels = keys.map((k) => Object.hasOwn(bib, k) ? bib[k].label : undefined);
+  const labeled = labels.filter((label) => label !== undefined);
+  if (labeled.length && labeled.length + missing.length === keys.length) {
+    const text = labels.map((label, i) => label ?? `?${keys[i]}`).join(", ");
+    return { text: /^(citealp|citealt|citenum)$/.test(cmd) ? text : `[${text}]`, missing };
+  }
   const one = (k: string, form: "t" | "p" | "author" | "year") => {
+    if (!Object.hasOwn(bib, k)) return `?${k}`;
     const e = bib[k];
-    if (!e) return `?${k}`;
+    if (e.label) return e.label;
     const who = authorLabel(e);
     const year = e.year || "n.d.";
     if (form === "author") return who;

@@ -302,9 +302,13 @@ function CiteBody({ target, info, editable }: { target: Extract<PeekTarget, { t:
         const links = paperLinks(e);
         return (
           <div key={k.start} className="rl-peek-sec">
-            <div className="rl-peek-title">{e.title || e.key}</div>
-            {authorsOf(e) && <div className="rl-peek-meta">{authorsOf(e)}</div>}
-            {(e.venue || e.year) && <div className="rl-peek-meta is-venue">{[e.venue, e.year].filter(Boolean).join(", ")}</div>}
+            {e.text ? <div className="rl-peek-text">{e.text}</div> : (
+              <>
+                <div className="rl-peek-title">{e.title || e.key}</div>
+                {authorsOf(e) && <div className="rl-peek-meta">{authorsOf(e)}</div>}
+                {(e.venue || e.year) && <div className="rl-peek-meta is-venue">{[e.venue, e.year].filter(Boolean).join(", ")}</div>}
+              </>
+            )}
             <div className="rl-peek-foot">
               <code className="rl-peek-key">{e.key}</code>
               {links.map((l) => (

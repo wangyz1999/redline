@@ -79,6 +79,52 @@ describe("lang", () => {
   });
 });
 
+describe("unsupported command ranges", () => {
+  it("keeps the star and adjacent arguments together without consuming prose or another command", () => {
+    const src = String.raw`Before \customBox* [{a]b}] {one {two}}{three} after \textbf{known} \LaTeX.`;
+    const [custom, known, symbol] = scanTex(src).commands;
+    expect(src.slice(custom.start, custom.fallbackEnd)).toBe(String.raw`\customBox* [{a]b}] {one {two}}{three}`);
+    expect(custom.args).toEqual([]);
+    expect(known.fallbackEnd).toBeUndefined();
+    expect(symbol.fallbackEnd).toBeUndefined();
+  });
+
+  it("keeps multiline argument groups and leaves known macros and unfinished arguments alone", () => {
+    const src = String.raw`\newcommand{\known}[1]{#1}
+\known{body}
+\customBox{first
+  \textit{second}}
+\incomplete{unfinished`;
+    const commands = scanTex(src, undefined, harvestMacros(src)).commands;
+    const [known, custom, incomplete] = ["known", "customBox", "incomplete"].map((name) => commands.find((c) => c.name === name)!);
+    expect(known.fallbackEnd).toBeUndefined();
+    expect(src.slice(custom.start, custom.fallbackEnd)).toBe(String.raw`\customBox{first
+  \textit{second}}`);
+    expect(incomplete.fallbackEnd).toBe(incomplete.nameEnd);
+  });
+});
+
+describe("font declarations", () => {
+  it("records declarations with their own brace scopes and distinguishes text arguments", () => {
+    const src = String.raw`{\large\bfseries First {\itshape Second}} plain
+\textbf{\small Third}
+% {\large Comment}
+$\text{\large Math}$
+`;
+    const scan = scanTex(src);
+    expect(scan.fontGroups.map((group) => ({
+      source: src.slice(group.open, group.close),
+      argument: group.argument,
+      declarations: group.declarations.map((command) => command.name),
+    }))).toEqual([
+      { source: String.raw`{\itshape Second}`, argument: false, declarations: ["itshape"] },
+      { source: String.raw`{\large\bfseries First {\itshape Second}}`, argument: false, declarations: ["large", "bfseries"] },
+      { source: String.raw`{\small Third}`, argument: true, declarations: ["small"] },
+    ]);
+    expect(scan.fontGroups.flatMap((group) => group.declarations).every((command) => command.fallbackEnd === undefined)).toBe(true);
+  });
+});
+
 describe("parse in LaTeX", () => {
   it("does not take ``quotes'' for code spans", () => {
     const src = "``a'' and {++b++} and ``c''";

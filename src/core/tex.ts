@@ -34,6 +34,17 @@ export interface TexCmd {
   end: number;
   /** One slot per argument in the command's signature (stars excluded); null when absent. */
   args: (TexArg | null)[];
+  /** End of the source to fold for an unknown command, including adjacent bracketed arguments. */
+  fallbackEnd?: number;
+}
+
+export interface TexFontGroup {
+  open: number;
+  /** Past the closing brace. */
+  close: number;
+  /** The braces belong to a command's text argument. */
+  argument: boolean;
+  declarations: TexCmd[];
 }
 
 export interface TexEnv {
@@ -82,6 +93,7 @@ export interface TexSpecial {
 
 export interface TexScan {
   commands: TexCmd[];
+  fontGroups: TexFontGroup[];
   envs: TexEnv[];
   math: TexMath[];
   comments: TexComment[];
@@ -185,6 +197,7 @@ export const TEX_SIG: Record<string, string> = {
   subcaption: "Om",
   item: "O",
   bibitem: "ok",
+  newblock: "",
   title: "Om",
   author: "Om",
   date: "m",
@@ -267,6 +280,19 @@ export const MATH_ENVS = new Set(
   ["equation", "align", "alignat", "gather", "multline", "flalign", "eqnarray", "displaymath", "math"].flatMap((e) => [e, `${e}*`]),
 );
 export const VERBATIM_ENVS = new Set(["verbatim", "verbatim*", "Verbatim", "Verbatim*", "lstlisting", "minted", "comment"]);
+
+export const TEX_FONT_STYLES: Readonly<Record<string, "b" | "i" | "tt" | "sc" | "sf">> = {
+  bf: "b", bfseries: "b",
+  it: "i", itshape: "i", em: "i", sl: "i", slshape: "i",
+  tt: "tt", ttfamily: "tt",
+  sc: "sc", scshape: "sc",
+  sf: "sf", sffamily: "sf",
+};
+
+export const TEX_FONT_SIZES: Readonly<Record<string, number>> = {
+  tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, normalsize: 1,
+  large: 1.2, Large: 1.44, LARGE: 1.73, huge: 2.07, Huge: 2.49,
+};
 
 const isLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 
@@ -560,6 +586,7 @@ export function scanTex(src: string, parsed: Parsed = parse(src, "latex"), macro
   const jump = new Map<number, number>();
   const out: TexScan = {
     commands: [],
+    fontGroups: [],
     envs: [],
     math: [],
     comments: [],
@@ -570,6 +597,8 @@ export function scanTex(src: string, parsed: Parsed = parse(src, "latex"), macro
     docEnd: null,
   };
   const stack: number[] = [];
+  const groups: Omit<TexFontGroup, "close">[] = [];
+  const textArgs = new Set<number>();
 
   const lineEnd = (p: number) => {
     const nl = src.indexOf("\n", p);
@@ -690,6 +719,16 @@ export function scanTex(src: string, parsed: Parsed = parse(src, "latex"), macro
       stop = true;
     }
     return { star, args, end: j };
+  };
+
+  const unknownEnd = (at: number): number => {
+    let end = at + (src[at] === "*" ? 1 : 0);
+    for (;;) {
+      const k = toArg(end, false);
+      const close = src[k] === "{" ? matchGroup(k, false) : src[k] === "[" ? matchBracket(k) : -1;
+      if (close < 0) return end;
+      end = close;
+    }
   };
 
   const special = (start: number, end: number, kind: SpecialKind, text: string) => out.specials.push({ start, end, kind, text });
@@ -863,13 +902,19 @@ export function scanTex(src: string, parsed: Parsed = parse(src, "latex"), macro
       out.commands.push({ name, star: false, start: i, nameEnd, end: close, args: [nameArg, body] });
       return close;
     }
-    const sig = TEX_SIG[name] ?? macroSig(macros[name]) ?? "";
-    const { star, args, end } = parseArgs(nameEnd, sig);
-    const letters = sig.replace(/s/g, "");
+    const sig = Object.hasOwn(TEX_SIG, name) ? TEX_SIG[name] : macroSig(Object.hasOwn(macros, name) ? macros[name] : undefined);
+    const { star, args, end } = parseArgs(nameEnd, sig ?? "");
+    const letters = (sig ?? "").replace(/s/g, "");
     args.forEach((a, k) => {
-      if (a && "okvc".includes(letters[k])) jump.set(a.open, a.close);
+      if (!a) return;
+      if ("okvc".includes(letters[k])) jump.set(a.open, a.close);
+      else if (letters[k] === "m") textArgs.add(a.open);
     });
-    out.commands.push({ name, star, start: i, nameEnd, end: Math.max(end, nameEnd), args });
+    const cmd: TexCmd = { name, star, start: i, nameEnd, end, args };
+    if (Object.hasOwn(TEX_FONT_STYLES, name) || Object.hasOwn(TEX_FONT_SIZES, name)) {
+      groups.at(-1)?.declarations.push(cmd);
+    } else if (sig === null && !Object.hasOwn(TEX_SYMBOLS, name)) cmd.fallbackEnd = unknownEnd(nameEnd);
+    out.commands.push(cmd);
     if (name === "ding" && args[0] && DINGS[args[0].text.trim()]) special(i, end, "char", DINGS[args[0].text.trim()]);
     return star ? nameEnd + 1 : nameEnd;
   };
@@ -914,6 +959,11 @@ export function scanTex(src: string, parsed: Parsed = parse(src, "latex"), macro
       }
       i++;
       continue;
+    }
+    if (ch === 123) groups.push({ open: i, argument: textArgs.delete(i), declarations: [] });
+    if (ch === 125) {
+      const group = groups.pop();
+      if (group?.declarations.length) out.fontGroups.push({ ...group, close: i + 1 });
     }
     if (ch === 126) {
       special(i, i + 1, "nbsp", " ");

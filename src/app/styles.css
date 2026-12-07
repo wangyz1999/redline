@@ -1575,6 +1575,29 @@ textarea.rl-input {
 .cm-lp-block {
   padding: 0.2em 0 0.6em;
 }
+.cm-lp-block:has(> .cm-lp-texfold) {
+  padding: 0.12em 0 0.25em;
+}
+.cm-lp-texfold {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.12em 0.55em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  border: 1px dotted var(--line-strong);
+  border-radius: 6px;
+  font: 500 11px/1.45 var(--editor-font);
+  color: var(--fg-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.cm-lp-texfold:hover,
+.cm-lp-texfold:focus-visible {
+  border-color: var(--fg-subtle);
+  color: var(--fg);
+}
 .cm-lp-preamble,
 .cm-lp-frontmatter,
 .cm-lp-commentrun,
@@ -1744,6 +1767,13 @@ textarea.rl-input {
 }
 
 /* text styles LaTeX has beyond markdown's */
+.cm-lp-texcenter {
+  text-align: center;
+  text-indent: 0;
+}
+.cm-lp-texsize {
+  font-size: calc(var(--reading-size) * var(--tex-font-scale));
+}
 .cm-lp-sc {
   font-variant: small-caps;
   letter-spacing: 0.02em;
@@ -1810,6 +1840,13 @@ textarea.rl-input {
   background: var(--surface);
   cursor: default;
   user-select: none;
+}
+.cm-lp-bibheading {
+  font-weight: 700;
+}
+.cm-lp-bibitem {
+  margin-right: 0.3em;
+  color: var(--fg-muted);
 }
 .cm-lp-inputchip {
   color: var(--accent);

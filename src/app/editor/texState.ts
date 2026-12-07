@@ -9,6 +9,7 @@ import {
   harvestColors,
   harvestMacros,
   numberTex,
+  parseTexBib,
   scanTex,
   texHeadings,
   texInline,
@@ -173,6 +174,8 @@ function compute(state: EditorState): TexInfo {
   const hasInputs = scan.commands.some((c) => c.name === "input" || c.name === "include" || c.name === "subfile");
   const selfContained = scan.docBegin !== null && !hasInputs;
   const labels = selfContained ? { ...(project?.labels ?? {}), ...numbers.labels } : { ...numbers.labels, ...(project?.labels ?? {}) };
+  const projectBib = Object.entries(project?.bib ?? {}).filter(([, entry]) => !(selfContained && entry.type === "bibitem" && entry.file === project?.root));
+  const bib = { ...Object.fromEntries(projectBib), ...parseTexBib(src, scan, macros) };
   const km = katexMacros(macros);
   const views: Record<string, MacroView> = {};
   for (const def of Object.values(macros)) {
@@ -186,7 +189,7 @@ function compute(state: EditorState): TexInfo {
     numbers,
     headings: texHeadings(scan),
     labels,
-    bib: project?.bib ?? {},
+    bib,
     selfContained,
     katexMacros: km,
     macrosKey: JSON.stringify(km),

@@ -15,6 +15,8 @@
 import { Decoration, type EditorView } from "@codemirror/view";
 import {
   SECTION_LEVELS,
+  TEX_FONT_SIZES,
+  TEX_FONT_STYLES,
   TEX_SIG,
   TEX_SYMBOLS,
   citeLabel,
@@ -28,7 +30,7 @@ import {
 import { texHtml, type TexHtmlContext } from "../lib/texhtml.ts";
 import { fmt } from "../lib/util.ts";
 import type { LPContext } from "./livePreview.ts";
-import { isOpen, openAt } from "./openBlocks.ts";
+import { isDismissed, isOpen, openAt } from "./openBlocks.ts";
 import { TexTableWidget } from "./texTableWidget.ts";
 import { STYLE_CLASS, texInfoField, type TexInfo } from "./texState.ts";
 import { BlockWidget, BulletWidget, ChipTextWidget, FoldWidget, ImageWidget, LabelWidget, MathWidget, SettingsWidget, TextWidget } from "./widgets.ts";
@@ -44,10 +46,11 @@ const FLOAT_LABEL: Record<string, string> = {
   "algorithm*": "Algorithm",
 };
 const TABLE_ENVS = new Set(["tabular", "tabular*", "tabularx", "tabulary", "longtable"]);
-const CODE_ENVS = new Set(["verbatim", "verbatim*", "Verbatim", "lstlisting", "minted", "algorithmic", "algorithmic*", "tikzpicture", "filecontents", "filecontents*", "comment"]);
+const CODE_ENVS = new Set(["verbatim", "verbatim*", "Verbatim", "Verbatim*", "lstlisting", "minted", "algorithmic", "algorithmic*", "filecontents", "filecontents*", "comment"]);
 const LIST_ENVS = new Set(["itemize", "enumerate", "description"]);
 const QUOTE_ENVS = new Set(["quote", "quotation", "verse"]);
 const QUIET_ENVS = new Set(["center", "flushleft", "flushright", "minipage", "subfigure", "subtable", "small", "footnotesize", "scriptsize", "multicols", "adjustbox", "landscape", "table*", "figure*"]);
+const FONT_CLASS = { b: STYLE_CLASS.textbf, i: STYLE_CLASS.textit, tt: STYLE_CLASS.texttt, sc: STYLE_CLASS.textsc, sf: STYLE_CLASS.textsf };
 const THEOREMS = /^(theorem|lemma|proposition|corollary|definition|remark|example|proof|assumption|hypothesis|conjecture|claim|observation|problem|note)\*?$/;
 const CITE = /^(cite|citep|citet|citealp|citealt|citeauthor|citeyear|citeyearpar|citenum|parencite|textcite|autocite|footcite|nocite)$/;
 const REF = /^(ref|eqref|autoref|cref|Cref|cpageref|pageref|nameref|vref)$/;
@@ -68,7 +71,7 @@ export function htmlContext(info: TexInfo): TexHtmlContext {
 /** The line range [from, to] when `a..b` covers whole lines (only blanks around it on its lines). */
 function wholeLines(ctx: LPContext, a: number, b: number): { from: number; to: number } | null {
   const la = ctx.doc.lineAt(a);
-  const lb = ctx.doc.lineAt(Math.max(a, b - 1 < a ? a : b));
+  const lb = ctx.doc.lineAt(Math.max(a, b));
   const before = ctx.doc.sliceString(la.from, a);
   const after = ctx.doc.sliceString(b, lb.to);
   if (before.trim() || (after.trim() && !after.trim().startsWith("%"))) return null;
@@ -83,14 +86,32 @@ export function texBlocks(ctx: LPContext) {
   if (!info) return;
   const scan = info.scan;
   const crosses = (a: number, b: number) => parsed.changes.some((c) => c.start < b && c.end > a);
-  const cursorIn = (a: number, b: number) => !quiet && state.selection.ranges.some((r) => r.head > a && r.head < b);
+  const cursorIn = (a: number, b: number) => !quiet && state.selection.ranges.some((r) => r.from < b && r.to > a);
+  /** Whether a block of `kind` over [a, b] shows its source: opened, or the cursor is in it. */
+  const shown = (kind: string, a: number, b: number) => {
+    const open = isOpen(state, kind, a, b) || (!isDismissed(state, kind, a, b) && cursorIn(a, b));
+    if (open) ctx.shownOpen.push({ kind, from: a, to: b });
+    return open;
+  };
   /** A card in place of [a, b]; a click opens it as source, and it closes again when the cursor leaves. */
-  const block = (kind: string, a: number, b: number, html: string, cls: string, title: string): boolean => {
-    if (isOpen(state, kind, a, b) || crosses(a, b) || cursorIn(a, b) || b <= a) return false;
+  const block = (kind: string, a: number, b: number, html: string, cls: string, title: string, inline = false): boolean => {
+    if (b <= a || !ctx.free(a, b) || shown(kind, a, b) || crosses(a, b)) return false;
     const len = b - a;
-    const widget = new BlockWidget(`${kind}:${len}`, html, cls, title, (view, from) => openAt(view, kind, from, len));
-    replaceWith(a, b, Decoration.replace({ widget, block: true }));
+    const widget = new BlockWidget(`${kind}:${len}`, html, cls, title, (view, from) => openAt(view, kind, from, len), inline);
+    replaceWith(a, b, Decoration.replace({ widget, block: !inline }));
     return true;
+  };
+  /** Source the preview cannot draw, folded to a small chip with its names. */
+  const sourceBox = (start: number, end: number, text: string) => {
+    const lines = wholeLines(ctx, start, end);
+    const a = lines?.from ?? start;
+    const b = lines?.to ?? end;
+    if (!ctx.free(a, b) || ctx.code.hits(a, b)) return;
+    const inline = !lines && doc.lineAt(a).number === doc.lineAt(b).number;
+    if (block("texfold", a, b, esc(text), "cm-lp-texfold", "LaTeX source", inline)) return;
+    if (lines) ctx.linesOf(a, b, "cm-lp-texsrc-line");
+    else ctx.addMark(a, b, ctx.mark("cm-lp-texsrc"));
+    ctx.code.add(a, b);
   };
 
   // the preamble, up to and with \begin{document}: the title, if there is one
@@ -113,13 +134,23 @@ export function texBlocks(ctx: LPContext) {
     }
   }
 
+  // Environments that stay as source, including an expandable placeholder for TikZ.
+  for (const env of scan.envs) {
+    if (env.name === "tikzpicture" && env.endStart < env.end) {
+      sourceBox(env.start, env.end, "tikzpicture");
+    } else if ((env.name === "tikzpicture" || CODE_ENVS.has(env.name)) && ctx.free(env.start, env.end) && !ctx.code.hits(env.start, env.end)) {
+      ctx.linesOf(env.start, env.end, (_l, first, last) => `cm-lp-codeblock cm-lp-texcode${first ? " cm-lp-codeblock-first" : ""}${last ? " cm-lp-codeblock-last" : ""}`);
+      ctx.code.add(env.start, env.end);
+    }
+  }
+
   // the settings comment line
   const cfg = readConfig(src);
   let cfgLine = -1;
   if (cfg.range && /^\s*%/.test(src.slice(cfg.range[0], cfg.range[1]))) cfgLine = doc.lineAt(cfg.range[0]).number;
 
   // runs of two or more commented-out lines
-  const full = scan.comments.filter((c) => c.full && doc.lineAt(c.start).number !== cfgLine);
+  const full = scan.comments.filter((c) => c.full && doc.lineAt(c.start).number !== cfgLine && ctx.free(c.start, c.end) && !ctx.code.hits(c.start, c.end));
   let run: typeof full = [];
   const flush = () => {
     if (run.length >= 2) {
@@ -142,11 +173,11 @@ export function texBlocks(ctx: LPContext) {
   // tables: a grid edited in place, or their LaTeX while opened
   const ctxHtml = htmlContext(info);
   for (const env of scan.envs) {
-    if (!TABLE_ENVS.has(env.name)) continue;
+    if (!TABLE_ENVS.has(env.name) || !ctx.free(env.start, env.end) || ctx.code.hits(env.start, env.end)) continue;
     if (scan.envs.some((o) => o !== env && TABLE_ENVS.has(o.name) && o.start < env.start && o.end > env.end)) continue;
     const lines = wholeLines(ctx, env.start, env.end);
     let drawn = false;
-    if (lines && !ctx.replaced.hits(lines.from, lines.to) && !isOpen(state, "textable", lines.from, lines.to) && !cursorIn(lines.from, lines.to)) {
+    if (lines && ctx.free(lines.from, lines.to) && !shown("textable", lines.from, lines.to)) {
       const table = parseTabular(src, env);
       // a change that crosses a cell boundary cannot be drawn cell by cell
       const inside = parsed.changes.filter((c) => c.start < lines.to && c.end > lines.from);
@@ -162,6 +193,34 @@ export function texBlocks(ctx: LPContext) {
       ctx.linesOf(env.start, env.end, (_l, first, last) => `cm-lp-codeblock cm-lp-texcode${first ? " cm-lp-codeblock-first" : ""}${last ? " cm-lp-codeblock-last" : ""}`);
       ctx.code.add(env.start, env.end);
     }
+  }
+
+  // Group adjacent unsupported commands. Crossing a line break is allowed only for source-only lines.
+  const runs: { start: number; end: number; names: string[] }[] = [];
+  for (const c of scan.commands) {
+    const end = c.fallbackEnd;
+    if (end === undefined || LAYOUT.test(c.name) || !ctx.free(c.start, end) || ctx.code.hits(c.start, end)) continue;
+    const last = runs.at(-1);
+    if (last && c.start < last.end) continue;
+    const name = src.slice(c.start, c.nameEnd + (src[c.nameEnd] === "*" ? 1 : 0));
+    if (last && /^[ \t]*$/.test(src.slice(last.end, c.start))) {
+      last.end = end;
+      last.names.push(name);
+    } else runs.push({ start: c.start, end, names: [name] });
+  }
+  for (let i = 0; i < runs.length; i++) {
+    const { start, names } = runs[i];
+    let end = runs[i].end;
+    if (wholeLines(ctx, start, end)) {
+      while (i + 1 < runs.length) {
+        const next = runs[i + 1];
+        if (doc.lineAt(next.start).number !== doc.lineAt(end).number + 1 || !wholeLines(ctx, next.start, next.end)) break;
+        end = next.end;
+        names.push(...next.names);
+        i++;
+      }
+    }
+    sourceBox(start, end, names.slice(0, 2).join(" ") + (names.length > 2 ? " …" : ""));
   }
 }
 
@@ -255,13 +314,6 @@ export function texInline(ctx: LPContext) {
     }
   }
 
-  // code-like environments: shown as code, nothing inside decorated
-  for (const env of scan.envs) {
-    if (!CODE_ENVS.has(env.name) || !free(env.start, env.end)) continue;
-    linesOf(env.start, env.end, (_l, first, last) => `cm-lp-codeblock cm-lp-texcode${first ? " cm-lp-codeblock-first" : ""}${last ? " cm-lp-codeblock-last" : ""}`);
-    code.add(env.start, env.end);
-  }
-
   // math
   const mathOk = (a: number, b: number) => !code.hits(a, b) && !delims.hits(a, b) && free(a, b) && !math.hits(a, b);
   for (const m of scan.math) {
@@ -312,7 +364,7 @@ export function texInline(ctx: LPContext) {
   const listDepth = (pos: number) => scan.envs.filter((e) => LIST_ENVS.has(e.name) && e.start < pos && pos < e.end).length - 1;
   let theorems = 0;
   for (const env of scan.envs) {
-    if (env.name === "document" || CODE_ENVS.has(env.name) || TABLE_ENVS.has(env.name)) continue;
+    if (env.name === "document" || code.contains(env.start, env.end) || TABLE_ENVS.has(env.name)) continue;
     if (!free(env.start, env.start + 1) && !free(env.end - 1, env.end)) continue;
     const begin = envLine(env, "begin");
     const end = env.endStart < doc.length ? envLine(env, "end") : null;
@@ -340,6 +392,13 @@ export function texInline(ctx: LPContext) {
       if (begin) addLine(begin.a, "cm-lp-abstract-head");
       inner("cm-lp-abstract");
       quietEnd();
+    } else if (env.name === "thebibliography") {
+      if (begin) label("References", "cm-lp-bibheading");
+      else if (free(env.start, env.beginEnd) && !touches(env.start, env.beginEnd) && !delims.hits(env.start, env.beginEnd)) {
+        replaceWith(env.start, env.beginEnd, Decoration.replace({ widget: new LabelWidget("References", "cm-lp-bibheading") }));
+      }
+      if (end) quietEnd();
+      else if (!touches(env.endStart, env.end)) hideMd(env.endStart, env.end);
     } else if (FLOAT_LABEL[env.name]) {
       label("", "");
       linesOf(env.start, Math.min(env.end, doc.length), (_l, first, last) => `cm-lp-float${first ? " cm-lp-float-first" : ""}${last ? " cm-lp-float-last" : ""}`);
@@ -373,10 +432,39 @@ export function texInline(ctx: LPContext) {
       quietEnd();
     } else if (QUIET_ENVS.has(env.name)) {
       label("", "");
+      if (env.name === "center" && begin && end) inner("cm-lp-texcenter");
       quietEnd();
     } else {
       label(env.name, "cm-lp-envlabel");
       quietEnd();
+    }
+  }
+
+  // Font declarations format the rest of their brace group while the prose stays editable.
+  const scopedDeclarations = new Set<number>();
+  const fontSyntax = (from: number, to: number) => {
+    if (code.hits(from, to) || delims.hits(from, to)) return;
+    if (touches(from, to)) addMark(from, to, ctx.mark("cm-lp-texsrc"));
+    else hideMd(from, to);
+  };
+  for (const group of scan.fontGroups) {
+    if (code.contains(group.open, group.close) || ctx.replaced.contains(group.open, group.close)) continue;
+    const close = group.close - 1;
+    if (!group.argument) {
+      fontSyntax(group.open, group.open + 1);
+      fontSyntax(close, group.close);
+    }
+    for (const c of group.declarations) {
+      scopedDeclarations.add(c.start);
+      let body = c.end;
+      while (src[body] === " " || src[body] === "\t") body++;
+      fontSyntax(c.start, body);
+      if (body >= close) continue;
+      const size = TEX_FONT_SIZES[c.name];
+      const style = size === undefined
+        ? ctx.mark(FONT_CLASS[TEX_FONT_STYLES[c.name]])
+        : Decoration.mark({ class: "cm-lp-texsize", attributes: { style: `--tex-font-scale:${size}` } });
+      out.push(style.range(body, close));
     }
   }
 
@@ -415,7 +503,7 @@ export function texInline(ctx: LPContext) {
   };
 
   for (const c of scan.commands) {
-    if (!free(c.start, c.end) || code.hits(c.start, c.nameEnd) || math.hits(c.start, c.nameEnd) || delims.hits(c.start, c.nameEnd)) continue;
+    if (scopedDeclarations.has(c.start) || !free(c.start, c.end) || code.hits(c.start, c.nameEnd) || math.hits(c.start, c.nameEnd) || delims.hits(c.start, c.nameEnd)) continue;
     const name = c.name;
     const touched = touches(c.start, c.end);
     const level = SECTION_LEVELS[name];
@@ -584,6 +672,19 @@ export function texInline(ctx: LPContext) {
         replaceWith(c.start, end, Decoration.replace({ widget }));
         continue;
       }
+      case "bibitem": {
+        const key = c.args[1]?.text.trim();
+        const entry = key && Object.hasOwn(info.bib, key) ? info.bib[key] : undefined;
+        if (entry?.type !== "bibitem" || delims.hits(c.start, c.end)) continue;
+        if (touched) addMark(c.start, c.end, ctx.mark("cm-lp-texsrc"));
+        else if (entry.label) {
+          replaceWith(c.start, c.end, Decoration.replace({ widget: new LabelWidget(`[${entry.label}]`, "cm-lp-bibitem") }));
+        } else hideMd(c.start, c.end);
+        continue;
+      }
+      case "newblock":
+        hideQuiet(c, /^\s*\\newblock\s*(%.*)?$/);
+        continue;
       case "maketitle":
         // the title shows on the preamble card
         hideQuiet(c, /^\s*\\maketitle\s*(%.*)?$/);

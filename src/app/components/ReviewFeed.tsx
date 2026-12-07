@@ -253,7 +253,7 @@ function checkKeys(keys: { key: string; cite: boolean }[]): KeyCheck[] {
     if (cite) {
       if (!bibKeys.length) continue;
       const e = info.bib[key];
-      if (e) out.push({ key, ok: true, tip: [e.title, [e.authors.slice(0, 3).join(", ") + (e.authors.length > 3 ? " et al." : ""), e.year].filter(Boolean).join(", ")].filter(Boolean).join("\n") });
+      if (e) out.push({ key, ok: true, tip: e.text || [e.title, [e.authors.slice(0, 3).join(", ") + (e.authors.length > 3 ? " et al." : ""), e.year].filter(Boolean).join(", ")].filter(Boolean).join("\n") });
       else {
         const near = closestKeys(key, bibKeys);
         out.push({ key, ok: false, tip: `Not in the bibliography${near.length ? `\nClosest: ${near.join(", ")}` : ""}` });

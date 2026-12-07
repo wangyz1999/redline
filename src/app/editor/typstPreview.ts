@@ -16,7 +16,7 @@ import { Decoration, WidgetType } from "@codemirror/view";
 import { readConfig, scanTypst, typstFigures, typstHeadingNumbers, typstImageArgs, type TypstFigure, type TypstToken } from "../../core/index.ts";
 import { fmt } from "../lib/util.ts";
 import type { LPContext } from "./livePreview.ts";
-import { isOpen, openAt } from "./openBlocks.ts";
+import { isDismissed, isOpen, openAt } from "./openBlocks.ts";
 import { BlockWidget, BulletWidget, FenceWidget, FoldWidget, ImageWidget, LabelWidget, SettingsWidget, TextWidget } from "./widgets.ts";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -68,7 +68,12 @@ export function typstBlocks(ctx: LPContext) {
   const crosses = (a: number, b: number) => parsed.changes.some((c) => c.start < b && c.end > a);
   const cursorIn = (a: number, b: number) => !quiet && state.selection.ranges.some((r) => r.head >= a && r.head <= b);
   const block = (kind: string, a: number, b: number, html: string, cls: string, title: string): boolean => {
-    if (isOpen(state, kind, a, b) || crosses(a, b) || cursorIn(a, b) || b <= a) return false;
+    if (b <= a) return false;
+    if (isOpen(state, kind, a, b) || (!isDismissed(state, kind, a, b) && cursorIn(a, b))) {
+      ctx.shownOpen.push({ kind, from: a, to: b });
+      return false;
+    }
+    if (crosses(a, b)) return false;
     const len = b - a;
     const widget = new BlockWidget(`${kind}:${len}`, html, cls, title, (view, from) => openAt(view, kind, from, len));
     replaceWith(a, b, Decoration.replace({ widget, block: true }));
