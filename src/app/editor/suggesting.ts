@@ -24,6 +24,8 @@ export const syncAnn = Annotation.define<boolean>();
 export interface SuggestHost {
   suggesting(): boolean;
   author(): string;
+  /** Typing is off: this page may only view or comment (a shared document's role). */
+  locked?(): boolean;
 }
 
 const userEdit = (tr: Transaction) =>
@@ -46,6 +48,7 @@ function carry(tr: Transaction): Pick<TransactionSpec, "annotations" | "effects"
 
 export function suggestingFilter(host: SuggestHost) {
   return EditorState.transactionFilter.of((tr) => {
+    if (host.locked?.() && userEdit(tr)) return [];
     if (!host.suggesting() || !userEdit(tr)) return tr;
     const src = tr.startState.doc.toString();
     const edits: { from: number; to: number; insert: string }[] = [];

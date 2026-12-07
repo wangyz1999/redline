@@ -1,5 +1,7 @@
 # Redline collaboration plan
 
+Status: all seven are in (`redline share`, the Share dialog; README "Reviewing with others").
+
 ## 1. Private collaboration
 
 People and agents can review the same document from different devices in a private

@@ -3,6 +3,8 @@ import type { EditorView } from "@codemirror/view";
 import { amount, cleanText, diffToCritic, docStats, formatOf, hasLegacyMarkup, hasPdf, isSuggestion, langOf, originalText, parse, uiCommand, type Change, type InboxItem, type Tip, type UiExtension } from "../core/index.ts";
 import { Banner, Toasts, VersionBanner, Welcome } from "./components/Chrome.tsx";
 import { ExportDialog, HelpDialog, SettingsDialog } from "./components/Dialogs.tsx";
+import { ShareDialog } from "./components/Share.tsx";
+import { joinFromLink, refreshCollab, setGuest, useCollab } from "./lib/collab.ts";
 import { DocOverlays } from "./components/DocOverlays.tsx";
 import { EditorToolbar } from "./components/EditorToolbar.tsx";
 import { LeftPanel } from "./components/LeftPanel.tsx";
@@ -77,7 +79,9 @@ export function App() {
   const [rightOverlay, setRightOverlay] = useState(false);
   const leftOpen = narrow ? leftOverlay : settings.leftOpen;
   const rightOpen = narrow ? rightOverlay : settings.rightOpen;
-  const [dialog, setDialog] = useState<"settings" | "help" | "export" | "palette" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "help" | "export" | "palette" | "share" | null>(null);
+  const collab = useCollab();
+  const guest = collab.guest;
   const ui = useUi();
   const extPanels = useExtPanels();
   const [extTab, setExtTab] = useState<{ left: string | null; right: string | null }>({ left: null, right: null });
@@ -118,9 +122,18 @@ export function App() {
   // ---- open the first file
   useEffect(() => {
     (async () => {
+      // an invitation link: join first, then this page is a guest with one document
+      const joinError = await joinFromLink().catch((err: Error) => err.message);
+      if (joinError) toast({ tone: "error", title: "Could not join", body: joinError, timeout: 8000 });
+      const session = await api.session().catch(() => null);
+      if (session?.guest) {
+        setGuest(session.guest);
+        controller.roleChanged();
+        if (session.initial && (await controller.open(session.initial))) return setBooted(true);
+        return setBooted(true);
+      }
       const fromUrl = new URL(location.href).searchParams.get("file");
       if (fromUrl && (await controller.open(fromUrl))) return setBooted(true);
-      const session = await api.session().catch(() => null);
       if (session?.initial && (await controller.open(session.initial))) return setBooted(true);
       const recent = await api.recent().catch(() => []);
       const first = recent.find((f) => f.exists);
@@ -146,7 +159,9 @@ export function App() {
   useEffect(() => {
     if (loadedPath === undefined) return;
     void loadUi(loadedPath, true);
+    void refreshCollab(loadedPath).then(() => controller.roleChanged());
   }, [loadedPath]);
+  useEffect(() => controller.setAuthorsView(settings.authors), [settings.authors]);
   useEffect(() => {
     let el = document.getElementById("rl-ui-css") as HTMLStyleElement | null;
     if (!ui?.css) return void el?.remove();
@@ -429,6 +444,10 @@ export function App() {
     "settings.open": () => setDialog("settings"),
     "help.open": () => setDialog("help"),
     "export.open": () => setDialog("export"),
+    "share.open": (_a, by) => {
+      if (by !== "user" || !doc.path) return;
+      setDialog("share");
+    },
     "files.open": (_a, by) => openFiles(by),
     "doc.save": () => controller.saveNow(),
     "pdf.compile": (_a, by) => {
@@ -657,6 +676,7 @@ export function App() {
       tab={hasFile ? settings.leftTab : "files"}
       onTab={(leftTab) => set({ leftTab })}
       tabs={leftTabs}
+      only={guest ? ["outline"] : undefined}
       extPanels={extPanels.filter((p) => p.side === "left")}
       extTab={extTab.left}
       onExtTab={(left) => setExtTab((t) => ({ ...t, left }))}
@@ -717,6 +737,10 @@ export function App() {
         onHelp={() => setDialog("help")}
         onExport={() => setDialog("export")}
         onOpenFiles={() => openFiles()}
+        guest={guest ? { role: guest.role, owner: guest.owner } : null}
+        me={me}
+        canShare={!guest || guest.owner}
+        onShare={() => setDialog("share")}
         profile={ui?.profile ?? null}
         profiles={ui?.profiles ?? []}
         onProfile={(id) => {
@@ -905,6 +929,7 @@ export function App() {
         <Palette settings={settings} profiles={doc.path ? (ui?.profiles ?? []) : []} profile={ui?.profile ?? null} available={available} onRun={runPalette} onClose={() => setDialog(null)} />
       )}
       {dialog === "help" && <HelpDialog path={doc.path} me={me} onClose={() => setDialog(null)} />}
+      {dialog === "share" && doc.path && <ShareDialog path={doc.path} name={doc.name} author={me} onClose={() => setDialog(null)} />}
       {dialog === "export" && <ExportDialog text={doc.text} name={doc.name} path={doc.path} lang={lang} onClose={() => setDialog(null)} />}
       <Toasts />
       <TooltipLayer />

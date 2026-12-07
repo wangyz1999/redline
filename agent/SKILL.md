@@ -21,8 +21,16 @@ through the file itself.
    thread), and when an edit is the answer, add it as a suggestion next to the comment.
 4. For a large rewrite, write the revised text to a scratch file and run
    `redline suggest FILE REVISED` to turn it into word-level suggestions.
+   For one passage, `redline suggest FILE --quote "exact words" --with "new words"` and
+   `redline comment FILE --quote "exact words" TEXT`; reply by ref with
+   `redline reply FILE REF TEXT`. If the quote changed, read the closest wording it prints.
 5. Run `redline count FILE` again and finish with one line: how many suggestions and
    replies you made and where each limited section stands.
+
+When others share the review (`redline context` lists them), sign as yourself, leave their
+items alone, and use `redline events FILE --since N` to learn about replies and decisions.
+With `REDLINE_URL` and `REDLINE_TOKEN` set, the same commands work on a document shared from
+another machine. Sharing and invitations are the person's call.
 
 In a `.tex` file, suggest only inside prose and math: no markup inside `\cite{}`, `\ref{}`
 or `\label{}`, across `$`, `&` or `\\`, or around `\begin`/`\end`; keep braces balanced;

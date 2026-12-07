@@ -87,6 +87,9 @@ import {
   faLightbulb,
   faPuzzlePiece,
   faLayerGroup,
+  faCrown,
+  faShareNodes,
+  faUserGroup,
 } from "@fortawesome/free-solid-svg-icons";
 import { faComment, faCommentDots, faClock, faFile, faCopy as faCopyRegular } from "@fortawesome/free-regular-svg-icons";
 
@@ -158,6 +161,9 @@ export const I = {
   trash: faTrashCan,
   warn: faTriangleExclamation,
   user: faUser,
+  users: faUserGroup,
+  share: faShareNodes,
+  crown: faCrown,
   wifi: faWifi,
   close: faXmark,
   history: faClockRotateLeft,

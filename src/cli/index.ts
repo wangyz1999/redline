@@ -26,7 +26,6 @@ import {
   parse,
   readConfig,
   reject,
-  reply,
   resolve,
   toChangesLatex,
   withChangesPackage,
@@ -39,7 +38,9 @@ import { compileTex } from "../server/tex.js";
 import { applyDocx, exportDocx } from "../server/docx.js";
 import { fail, parseArgs, readText, writeText, type Args } from "./args.js";
 import { cmdExt } from "./ext.js";
-import { cmdAsk, cmdConfig, cmdContext, cmdHint, cmdUi } from "./ui.js";
+import { cmdComment, cmdEvents, cmdInvite, cmdPeople, cmdReply, cmdRevoke, cmdRole, cmdShare, cmdSuggestAt, cmdTransfer, cmdUnshare, refsOf } from "./collab.js";
+import { load, save } from "./live.js";
+import { actor, cmdAsk, cmdConfig, cmdContext, cmdHint, cmdUi } from "./ui.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_PORT = 4747;
@@ -64,8 +65,14 @@ For agents (and scripts)
   redline accept FILE ID...|--all    accept suggestions (writes the file)
   redline reject FILE ID...|--all    reject suggestions
   redline resolve FILE ID...     resolve (remove) comment threads
-  redline reply FILE ID TEXT --as NAME   reply under a change or comment
+  redline reply FILE REF TEXT --as NAME   reply under a change or comment (REF or #ID from list)
   redline suggest FILE REVISED   turn a revised copy into suggestions on FILE (word diff)
+  redline suggest FILE --quote TEXT --with NEW [--section S] [--note WHY]
+                                 one suggestion on a quoted passage (--with "" deletes it);
+                                 --section alone adds NEW at the end of that section
+  redline comment FILE --quote TEXT [--section S] COMMENT   comment on a quoted passage
+  redline events FILE [--since N] [--wait SECONDS]   what happened: suggestions, decisions,
+                                 comments and replies, with who; --wait waits for the next
   redline diff BEFORE AFTER      print the word diff of two files as CriticMarkup
   redline convert FILE           convert old HTML redline markup to CriticMarkup
   redline export FILE --changes [-o OUT]   LaTeX with suggestions as \\added / \\deleted /
@@ -83,7 +90,7 @@ The page (what the person sees; works without a page open unless noted)
                                  limits, profile, what the page shows, who set what, answers
   redline ui [--file F]          what the page shows now (or would show for F)
   redline ui schema              every setting and command
-  redline ui set KEY=VALUE... [--file F] [--scope global|file]
+  redline ui set KEY=VALUE... [--file F] [--scope global|file|session]   session: until redline stops
   redline ui unset KEY... [--file F]
   redline ui run COMMAND [ARG]   run a page command (needs an open page)
   redline ui profile [NAME|auto] [--file F]   the file's profile: show, choose, or detect again
@@ -92,13 +99,25 @@ The page (what the person sees; works without a page open unless noted)
   redline ask QUESTION --choice LABEL[=COMMAND]... [--default LABEL] [--ttl 2h] [--file F]
                                  never blocks: unanswered, the default stands
   redline ext new|list|enable|disable|docs [ID]   page extensions (the person turns one on)
+
+Share a document (the person decides; redline stays on this machine)
+  redline share FILE [--host ADDRESS] [--url URL]   let invited people reach FILE on your
+                                 network (needs \`redline FILE\` running); --url when a tunnel
+                                 or HTTPS proxy is in front
+  redline invite FILE NAME [--role view|comment|suggest|edit] [--agent] [--expires 7d|never]
+                                 a link for a person, or REDLINE_URL and REDLINE_TOKEN for an agent
+  redline people FILE            who is in it, their roles, when they were last seen
+  redline role FILE NAME ROLE    redline revoke FILE NAME    redline transfer FILE NAME
+  redline unshare FILE           stop sharing: every invitation ends
+  With REDLINE_URL and REDLINE_TOKEN set, list, count, clean, suggest, comment, reply,
+  accept, reject, resolve, events, context, ui, hint and ask work on that shared document.
     --as NAME                    who is acting (default $REDLINE_AGENT, else agent); an agent
                                  leaves what the person set unless they ask (--force)
     COMMAND in --action and --choice: a command id, \`set KEY=VALUE\`, or \`profile NAME\`
 
 Files ending in .tex are LaTeX: suggestions go in the .tex itself, and the file
 compiles only once they are accepted or rejected (or through \`redline compile\`).
-Add --json to count, list, compile, context, ui and ext list for machine-readable output.`;
+Add --json to count, list, events, people, compile, context, ui and ext list for machine-readable output.`;
 
 function overrides(flags: Args["flags"]): Partial<Config> {
   const o: Partial<Config> = {};
@@ -133,7 +152,7 @@ function describe(c: Change): string {
 const num = (n: number) => n.toLocaleString("en-US");
 
 async function cmdCount(a: Args) {
-  const { text, lang } = await readText(a.pos[1]);
+  const { text, lang } = await load(a.pos[1]);
   const s = docStats(text, overrides(a.flags), lang);
   if (a.flags.json) return console.log(JSON.stringify(s, null, 2));
   const limit = s.config.limit;
@@ -159,8 +178,9 @@ async function cmdCount(a: Args) {
 }
 
 async function cmdList(a: Args) {
-  const { text, lang } = await readText(a.pos[1]);
+  const { text, lang } = await load(a.pos[1]);
   const { changes } = parse(text, lang);
+  const refs = refsOf(text, lang);
   const { eol, unit } = docStats(text, {}, lang).config;
   const delta = (c: Change) => changeAmount(c, unit, eol, lang);
   if (a.flags.json) {
@@ -168,6 +188,7 @@ async function cmdList(a: Args) {
       JSON.stringify(
         changes.map((c) => ({
           id: c.id,
+          ref: refs[c.id],
           kind: c.kind,
           line: c.line,
           oldText: c.oldText,
@@ -184,13 +205,13 @@ async function cmdList(a: Args) {
   for (const c of changes) {
     const d = delta(c);
     const shown = isSuggestion(c) ? ` (${d >= 0 ? "+" : ""}${d} ${unit === "words" ? "words" : "chars"})` : "";
-    console.log(`#${c.id}  line ${c.line}  ${describe(c)}${shown}`);
+    console.log(`#${c.id}  ${refs[c.id]}  line ${c.line}  ${describe(c)}${shown}`);
     for (const n of c.notes) if (n.text) console.log(`      ${n.author ? `@${n.author}` : "note"}: ${preview(n.text, 100)}`);
   }
 }
 
 async function cmdClean(a: Args) {
-  const { text, lang } = await readText(a.pos[1]);
+  const { text, lang } = await load(a.pos[1]);
   const which = a.pos[2];
   const stats = docStats(text, overrides(a.flags), lang);
   if (!which) return process.stdout.write(lang === "markdown" ? exportOf(cleanText(text), stats.config) : cleanText(withoutConfig(text), lang));
@@ -215,7 +236,8 @@ function ids(a: Args, from = 2): number[] | undefined {
 }
 
 async function cmdDecide(a: Args, how: "accept" | "reject" | "resolve") {
-  const { file, text, crlf, lang } = await readText(a.pos[1]);
+  const d = await load(a.pos[1]);
+  const { text, lang } = d;
   const which = how === "resolve" ? ids(a) ?? [] : ids(a);
   const parsed = parse(text, lang);
   const { changes } = parsed;
@@ -226,33 +248,22 @@ async function cmdDecide(a: Args, how: "accept" | "reject" | "resolve") {
       : how === "reject"
         ? reject(text, which, lang)
         : resolve(text, (c) => (which!.includes(c.id) ? "accept" : "keep"), parsed);
-  await writeText(file, next, crlf);
+  await save(d, next, { by: actor(a), reason: how });
   const n = which ? which.length : changes.filter(isSuggestion).length;
   console.log(`${how}ed ${n} item${n === 1 ? "" : "s"}; ids have changed, run \`redline list\` again`);
 }
 
-async function cmdReply(a: Args) {
-  const { file, text, crlf, lang } = await readText(a.pos[1]);
-  const id = Number(a.pos[2]?.replace(/^#/, ""));
-  const body = a.pos.slice(3).join(" ");
-  const author = typeof a.flags.as === "string" ? a.flags.as : fail("say who is replying: --as claude");
-  const parsed = parse(text, lang);
-  if (!parsed.changes[id]) fail(`no change #${a.pos[2]}`);
-  if (!body) fail("reply text is required");
-  await writeText(file, reply(text, id, body, author, parsed), crlf);
-  console.log(`replied under #${id}`);
-}
-
 async function cmdSuggest(a: Args) {
-  const target = await readText(a.pos[1]);
+  if (a.flags.quote !== undefined || a.flags.section !== undefined || a.flags.with !== undefined) return cmdSuggestAt(a);
+  const target = await load(a.pos[1]);
   const revised = await readText(a.pos[2]);
   if (parse(target.text, target.lang).changes.length && !a.flags.force) {
     fail("FILE already has open suggestions or comments; resolve them first, or pass --force to diff against its clean text");
   }
   const base = a.flags.force ? cleanText(target.text, target.lang) : target.text;
   const marked = diffToCritic(base, revised.text);
-  await writeText(target.file, marked, target.crlf);
-  console.log(`wrote ${parse(marked, target.lang).changes.length} suggestions to ${target.file}`);
+  await save(target, marked, { by: actor(a), reason: "suggest" });
+  console.log(`wrote ${parse(marked, target.lang).changes.length} suggestions to ${target.doc}`);
 }
 
 async function cmdDiff(a: Args) {
@@ -262,10 +273,10 @@ async function cmdDiff(a: Args) {
 }
 
 async function cmdConvert(a: Args) {
-  const { file, text, crlf } = await readText(a.pos[1]);
-  if (!hasLegacyMarkup(text)) return console.log("no HTML redline markup found");
-  await writeText(file, convertLegacy(text), crlf);
-  console.log(`converted ${file} to CriticMarkup`);
+  const d = await load(a.pos[1]);
+  if (!hasLegacyMarkup(d.text)) return console.log("no HTML redline markup found");
+  await save(d, convertLegacy(d.text), { by: actor(a), reason: "convert" });
+  console.log(`converted ${d.doc} to CriticMarkup`);
 }
 
 async function cmdApply(a: Args) {
@@ -407,6 +418,24 @@ async function main() {
       return cmdReply(a);
     case "suggest":
       return cmdSuggest(a);
+    case "comment":
+      return cmdComment(a);
+    case "events":
+      return cmdEvents(a);
+    case "share":
+      return cmdShare(a);
+    case "unshare":
+      return cmdUnshare(a);
+    case "invite":
+      return cmdInvite(a);
+    case "people":
+      return cmdPeople(a);
+    case "role":
+      return cmdRole(a);
+    case "revoke":
+      return cmdRevoke(a);
+    case "transfer":
+      return cmdTransfer(a);
     case "diff":
       return cmdDiff(a);
     case "convert":

@@ -1,5 +1,6 @@
 /** What the page needs to know about changes beyond the core parse: kinds, authors, references. */
 import { cleanText, isSuggestion, parse, type Change, type Lang, type Note } from "../../core/index.ts";
+import { isPersonInShare } from "./collab.ts";
 
 export const KIND_LABEL: Record<Change["kind"], string> = {
   insert: "Insertion",
@@ -37,7 +38,7 @@ export function isCommentItem(c: Change): boolean {
 export function isHumanAuthor(author: string | undefined, me: string): boolean {
   if (!author) return false;
   const a = author.toLowerCase();
-  return a === me.toLowerCase() || a === "human" || a === "me" || a === "you";
+  return a === me.toLowerCase() || a === "human" || a === "me" || a === "you" || isPersonInShare(a);
 }
 
 export function authorTone(author: string | undefined, me: string): "human" | "agent" | "anon" {

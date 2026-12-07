@@ -62,7 +62,7 @@ const CUSTOM = new Set(["author", "theme", "reading.font", "reading.size", "read
 function sourceTip(s: UiSetting, r: Resolved | undefined, profile: string | undefined): string {
   if (!r || r.source === "default") return s.description;
   const who = r.by ? (r.by === "user" ? "you" : `@${r.by}`) : null;
-  const where = r.source === "profile" ? `the ${profile ?? ""} profile`.replace("  ", " ") : r.source === "file" ? "this file" : "all files";
+  const where = r.source === "profile" ? `the ${profile ?? ""} profile`.replace("  ", " ") : r.source === "file" ? "this file" : r.source === "session" ? "this session" : "all files";
   return `${s.description} · ${who ? `${who}, ` : ""}${where}${r.at ? `, ${relTime(r.at)}` : ""}`;
 }
 

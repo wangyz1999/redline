@@ -6,7 +6,24 @@ import { toast } from "../lib/toast.ts";
 import { copyText, cx, MOD, relTime } from "../lib/util.ts";
 import type { DocSnapshot } from "../state/controller.ts";
 import type { UiState } from "../../core/index.ts";
+import type { Role } from "../../core/index.ts";
+import { useCollab } from "../lib/collab.ts";
 import { ExtStatusBar } from "./ExtViews.tsx";
+import { PresenceDots } from "./Share.tsx";
+
+const ROLE_TIPS: Record<Role, string> = {
+  view: "You can read this document",
+  comment: "You can comment and reply",
+  suggest: "Your edits become suggestions",
+  edit: "You can edit",
+};
+
+/** Share, until the document is shared (then the people beside it open the same dialog). */
+function ShareButton({ onShare }: { onShare: () => void }) {
+  const { info } = useCollab();
+  if (info?.shared) return null;
+  return <IconButton icon={I.share} label="Share" tipSide="bottom" onClick={onShare} />;
+}
 import { IconButton, Menu } from "./ui.tsx";
 
 function profileTip(p: NonNullable<UiState["profile"]>): string {
@@ -112,6 +129,10 @@ export function TopBar({
   profile,
   profiles,
   onProfile,
+  guest,
+  me,
+  canShare,
+  onShare,
 }: {
   doc: DocSnapshot;
   settings: Settings;
@@ -130,6 +151,11 @@ export function TopBar({
   profile: UiState["profile"];
   profiles: UiState["profiles"];
   onProfile: (id: string | null) => void;
+  /** This page came through an invitation: its role, and no other files. */
+  guest: { role: Role; owner: boolean } | null;
+  me: string;
+  canShare: boolean;
+  onShare: () => void;
 }) {
   const [menu, setMenu] = useState<{ kind: "file" | "theme" | "profile"; rect: DOMRect } | null>(null);
   const themeIcon = settings.theme === "light" ? I.sun : settings.theme === "dark" ? I.moon : I.system;
@@ -138,7 +164,7 @@ export function TopBar({
     { v: "split", label: "Split", icon: I.split },
     { v: "markdown", label: format === "docx" ? "Markdown" : FORMAT_LABEL[format], icon: I.code },
   ];
-  if (hasPdf(format)) views.push({ v: "pdf", label: "PDF", icon: I.pdf, tip: "The document beside its compiled PDF (read-only)" });
+  if (hasPdf(format) && !guest) views.push({ v: "pdf", label: "PDF", icon: I.pdf, tip: "The document beside its compiled PDF (read-only)" });
   const current = settings.view === "pdf" && !hasPdf(format) ? "document" : settings.view;
   return (
     <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-bg px-2.5">
@@ -163,7 +189,7 @@ export function TopBar({
             <Icon icon={I.chevronDown} className="text-[9px] text-subtle" />
           </button>
           <SyncPill doc={doc} />
-          {profile && (
+          {profile && !guest && (
             <button
               type="button"
               className="rl-profile-chip"
@@ -179,7 +205,17 @@ export function TopBar({
         </>
       )}
       <div className="flex flex-1 justify-center px-2">
-        {doc.path && <ModeSwitch mode={settings.mode} onChange={(mode) => set({ mode })} compact={window.innerWidth < 960} />}
+        {doc.path && (!guest || guest.owner || guest.role === "edit") && <ModeSwitch mode={settings.mode} onChange={(mode) => set({ mode })} compact={window.innerWidth < 960} />}
+        {doc.path && guest && !guest.owner && guest.role !== "edit" && (
+          <span
+            className={cx("inline-flex h-[30px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold", guest.role === "suggest" ? "border-[color-mix(in_srgb,var(--suggest)_45%,transparent)] bg-suggest-bg text-suggest" : "border-line bg-hover text-muted")}
+            data-tip={ROLE_TIPS[guest.role]}
+            role="status"
+          >
+            <Icon icon={guest.role === "suggest" ? I.edit : guest.role === "comment" ? I.comment : I.eye} className="text-[10.5px]" />
+            {guest.role === "suggest" ? "Suggesting" : guest.role === "comment" ? "Commenting" : "Viewing"}
+          </span>
+        )}
       </div>
       <ExtStatusBar />
       {doc.path && (
@@ -225,6 +261,8 @@ export function TopBar({
           ))}
         </div>
       )}
+      {doc.path && <PresenceDots me={me} onOpen={onShare} />}
+      {doc.path && canShare && <ShareButton onShare={onShare} />}
       <IconButton
         icon={themeIcon}
         label={`Theme: ${settings.theme}`}
@@ -269,8 +307,7 @@ export function TopBar({
               run: () => void copyText(doc.path!).then(() => toast({ tone: "success", title: "Path copied", body: doc.path!, timeout: 2500 })),
             },
             { label: "Export…", icon: I.external, run: onExport },
-            "-",
-            { label: "Open another file…", icon: I.folder, run: onOpenFiles },
+            ...(guest ? [] : ["-" as const, { label: "Open another file…", icon: I.folder, run: onOpenFiles }]),
           ]}
         />
       )}

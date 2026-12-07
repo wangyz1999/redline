@@ -139,6 +139,40 @@ edited by hand as well as by the CLI; the page follows live. An **extension** (`
 new`) adds panels and commands; it runs only once you turn it on, and again only after you
 agree to each change (`redline ext docs`).
 
+### Reviewing with others
+
+Most of the time it is you and your agent, and nothing below changes that. When a draft needs
+more people, **Share** (top bar, or `redline share FILE`) lets the people and agents you invite
+open that one document from their own machines, while it stays a file on yours.
+
+- **Invite** a person (they get a link) or an agent (it gets `REDLINE_URL` and `REDLINE_TOKEN`)
+  as one of: **view**, **comment**, **suggest** (every edit becomes a suggestion) or **edit**
+  (edits, accepts and rejects). Invitations end after 7 days unless you pick another time;
+  remove someone and their link stops at once.
+- **The owner** is you until you hand the document to someone. The owner invites, changes
+  roles and the settings comment (the word limit), and stops sharing. You can always take
+  your file back, or stop sharing it.
+- **Your own view**: everyone keeps their theme, fonts, layout and panels; an agent can change
+  them for the session (`redline ui set theme=dark --scope session`) or keep them.
+- **Together**: you see who is here and where they are; edits made at the same time in
+  different places are merged, and an edit that clashes asks you which to keep.
+- **Who wrote it** (Settings, Review) marks the text by who wrote it and who accepted it,
+  including suggestions that are now plain text; edits made outside redline show as unknown.
+
+Agents aim at the text, not at line numbers: `redline suggest FILE --quote "the ice thinned
+fast" --with "the ice thinned quickly"`, `redline comment FILE --quote ... TEXT`,
+`redline reply FILE REF TEXT` (refs from `redline list` stay the same as the text changes),
+and `redline events FILE --since N --wait 60` to hear about replies and decisions. When a
+quote has changed, the command fails with the closest wording now.
+
+**How it is reached.** redline listens only on `127.0.0.1`. Sharing opens a second port on your
+private network address (home or office LAN, or a tailnet), only while something is shared, and
+it answers only requests that carry an invitation, for the one document it names. That port
+speaks plain HTTP: anyone who can watch your network can read the document and the invitation
+links. Share on networks you trust, or put HTTPS in front: `redline share FILE --host 127.0.0.1`
+and a tunnel or reverse proxy you run (an SSH forward, a tailnet's HTTPS), passing its address
+with `--url https://...` so the links use it. Stop with `redline unshare FILE`.
+
 ### Blog posts
 
 Markdown with YAML front matter (a Medium, Substack or static-site post) shows the front
@@ -174,8 +208,14 @@ lines, paragraphs on one line when line breaks count double, and more
 | `redline clean FILE [SECTION]` | the text with every suggestion accepted, comments removed |
 | `redline accept\|reject FILE ID...\|--all` | decide suggestions |
 | `redline resolve FILE ID...` | remove comment threads |
-| `redline reply FILE ID TEXT --as NAME` | reply under a change or comment |
+| `redline reply FILE REF TEXT --as NAME` | reply under a change or comment (a ref or `#id` from `list`) |
 | `redline suggest FILE REVISED` | turn a revised copy into word-level suggestions |
+| `redline suggest FILE --quote TEXT --with NEW` | one suggestion on a quoted passage (`--section`, `--note`) |
+| `redline comment FILE --quote TEXT COMMENT` | a comment on a quoted passage |
+| `redline events FILE [--since N] [--wait S]` | what happened: suggestions, decisions, replies, with who |
+| `redline share FILE`, `redline unshare FILE` | share the document on your network, or stop |
+| `redline invite FILE NAME --role R [--agent]` | a link (person) or `REDLINE_URL`/`REDLINE_TOKEN` (agent) |
+| `redline people\|role\|revoke\|transfer FILE ...` | who is in it; change a role, remove, hand over |
 | `redline diff BEFORE AFTER` | print a word diff as CriticMarkup |
 | `redline convert FILE` | convert older `<del>`/colored-`<span>` HTML annotations |
 | `redline compile FILE [--tracked]` | LaTeX: build the project, list errors and undefined refs |

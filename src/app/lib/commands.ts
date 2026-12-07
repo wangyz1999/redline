@@ -14,6 +14,7 @@ export const PAGE_COMMANDS = [
   "settings.open",
   "help.open",
   "export.open",
+  "share.open",
   "files.open",
   "doc.save",
   "pdf.compile",

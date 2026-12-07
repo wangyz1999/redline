@@ -114,6 +114,37 @@ picked and why, what the page shows, who set each setting, and answers to your q
   and applying to Word, are the person's.
 - Sign everything: `--as claude` (or set `REDLINE_AGENT=claude`).
 
+## Aim at the text, and follow up
+
+You can also work without editing the file yourself, aiming each edit at the wording you
+read rather than at a line:
+
+- `redline suggest FILE --quote "the exact passage" --with "the new wording" [--note WHY]`
+  (`--with ""` deletes it; `--section TITLE` narrows the search, or alone adds at the end of
+  that section). The quote must appear once, outside markup. When it changed since you
+  read it, the command fails with the closest wording now: read it, and reconsider.
+- `redline comment FILE --quote "passage" TEXT` comments on a passage.
+- `redline reply FILE REF TEXT` answers a thread by the ref `redline list` prints (it stays
+  the same when text elsewhere changes; `#ID` works too, but ids shift).
+- `redline events FILE --since N [--wait 60]` says what happened since event N: who
+  suggested, accepted, rejected, commented, replied or resolved. Note the last N; `--wait`
+  returns as soon as something happens.
+
+## A shared document
+
+When the person shares a document, others (people and agents) review it too, each with a
+role: view, comment, suggest or edit. `redline context` shows who is in it and its owner.
+
+- Act as yourself only: sign with your own name, and leave others' suggestions and comments
+  alone unless your role is edit and the person asked you to decide.
+- If you were invited from another machine, you get `REDLINE_URL` and `REDLINE_TOKEN`; with
+  both set, `list`, `count`, `clean`, `context`, `suggest`, `comment`, `reply`, `events` and
+  `ui` work on that document (FILE can be `-`). A role refuses what it does not allow.
+- Changing your person's view for this session only: `redline ui set KEY=VALUE --scope
+  session`.
+- Sharing, invitations, roles and ownership are the person's decisions: run `share`,
+  `invite`, `role`, `revoke` or `transfer` only when they ask.
+
 ## Commands
 
 | Command | What it does |
@@ -121,8 +152,11 @@ picked and why, what the page shows, who set each setting, and answers to your q
 | `redline count FILE` | chars (or words) per section against the limit (`--json` available) |
 | `redline list FILE` | open suggestions and comment threads with ids and char deltas |
 | `redline clean FILE [SECTION]` | the text with everything accepted, comments removed |
-| `redline reply FILE ID TEXT --as claude` | reply under a change or comment |
+| `redline reply FILE REF TEXT --as claude` | reply under a change or comment |
 | `redline suggest FILE REVISED` | turn a revised copy into word-level suggestions on FILE |
+| `redline suggest FILE --quote TEXT --with NEW` | one suggestion on a quoted passage |
+| `redline comment FILE --quote TEXT COMMENT` | a comment on a quoted passage |
+| `redline events FILE --since N [--wait S]` | what happened since you last looked |
 | `redline accept/reject FILE ID...` | only when the person asks you to |
 | `redline compile FILE [--tracked]` | LaTeX: build the project, report errors and undefined refs |
 | `redline export FILE --changes -o OUT` | LaTeX: write a copy with `\added`/`\deleted` marks |

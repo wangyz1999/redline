@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { may, useCollab } from "../lib/collab.ts";
 import { argKeys, changeAmount, CITE_CMDS, closestKeys, isSuggestion, REF_CMDS, scanTex, type Change, type DocStats, type Parsed } from "../../core/index.ts";
 import { texInfoField } from "../editor/texState.ts";
 import { authorOf, authorTone, commentContext, isFeedItem, isHumanAuthor, threadOf } from "../lib/changes.ts";
@@ -329,6 +330,8 @@ export const FeedCard = memo(function FeedCard({
   onReplying: (id: number | null) => void;
 }) {
   const sug = isSuggestion(c);
+  useCollab();
+  const decide = may("decide");
   const thread = threadOf(c);
   const by = authorOf(c);
   const k = KIND[c.kind];
@@ -384,7 +387,7 @@ export const FeedCard = memo(function FeedCard({
       )}
       {(active || replying) && <ReplyBox c={c} autoFocus={replying} onDone={() => onReplying(null)} />}
       <footer className="mt-2.5 flex items-center gap-1.5">
-        {sug ? (
+        {sug && !decide ? null : sug ? (
           <>
             <button
               type="button"
@@ -537,7 +540,7 @@ export function ReviewFeed({
         {chip("comments", "Comments", nCom)}
         {nSug === 0 && authorSelect}
       </div>
-      {nSug > 0 && (
+      {nSug > 0 && may("decide") && (
         <div className="flex flex-none items-center gap-1.5 border-b border-line px-3 pb-2.5">
           <span className="flex-1">{authorSelect}</span>
           <button type="button" className="rl-btn is-sm is-accept" onClick={() => setConfirm("accept")}>

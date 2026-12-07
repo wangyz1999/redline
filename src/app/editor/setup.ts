@@ -23,6 +23,7 @@ import {
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { presenceExtensions } from "./presence.ts";
 import {
   EditorView,
   drawSelection,
@@ -293,6 +294,9 @@ const docFolding = codeFolding({
 
 /** Live preview or raw markup (the "Show markup" switch). */
 export const renderMode = new Compartment();
+/** Read-only while this page's role in a shared document is view or comment. */
+export const roleLock = new Compartment();
+export const lockExt = (locked: boolean) => (locked ? EditorState.readOnly.of(true) : []);
 export const livePreviewMode = () => livePreview();
 export const rawMode = (format: Format = "markdown") => {
   const hl = highlightOf(format);
@@ -321,6 +325,8 @@ export function documentExtensions(host: EditorHost, raw = false, format: Format
     keymap.of([...foldKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
     protectMarkup(host),
     suggestingFilter(host),
+    roleLock.of(lockExt(!!host.locked?.())),
+    presenceExtensions,
     imageDrops(host),
     peekExtension(host),
     placeholder("Start writing…"),
@@ -366,6 +372,8 @@ export function sourceExtensions(host: EditorHost, format: Format = "markdown"):
       indentWithTab,
     ]),
     suggestingFilter(host),
+    roleLock.of(lockExt(!!host.locked?.())),
+    presenceExtensions,
     imageDrops(host),
     peekExtension(host),
     EditorView.contentAttributes.of({ spellcheck: lang === "plain" ? "true" : "false", "aria-label": `${FORMAT_LABEL[format]} source` }),

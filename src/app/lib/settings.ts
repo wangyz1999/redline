@@ -250,12 +250,12 @@ function announce(prev: UiState, next: UiState, path: string | null) {
   }
 }
 
-const RANK: Record<Resolved["source"], number> = { default: 0, profile: 1, global: 2, file: 3 };
+const RANK: Record<Resolved["source"], number> = { default: 0, profile: 1, global: 2, file: 3, session: 4 };
 
 /** Put back what an agent changed; the result counts as the person's choice. */
 async function undo(changes: AgentChange[], profile: { to: string | null } | null, path: string | null) {
   try {
-    for (const scope of ["global", "file"] as const) {
+    for (const scope of ["global", "file", "session"] as const) {
       const set: Record<string, UiValue> = {};
       for (const c of changes) {
         // the old value goes back where the agent wrote, as the person's: it does not come back on its own

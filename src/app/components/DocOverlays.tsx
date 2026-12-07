@@ -4,6 +4,7 @@
  * popovers, and the `/` block menu.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { may, useCollab } from "../lib/collab.ts";
 import { createPortal } from "react-dom";
 import type { EditorView } from "@codemirror/view";
 import { isSuggestion, type Parsed } from "../../core/index.ts";
@@ -80,6 +81,8 @@ export function DocOverlays({
   onOpenCard: (id: number) => void;
   onHover: (id: number | null) => void;
 }) {
+  useCollab();
+  const decide = may("decide");
   const [, force] = useState(0);
   const [hover, setHover] = useState<Hover | null>(null);
   const hoverRef = useRef<Hover | null>(null);
@@ -315,7 +318,7 @@ export function DocOverlays({
               <Avatar name={hovered.notes.find((n) => n.author)!.author} tone={authorTone(hovered.notes.find((n) => n.author)!.author, me)} size={15} />
             </span>
           )}
-          {isSuggestion(hovered) ? (
+          {isSuggestion(hovered) && !decide ? null : isSuggestion(hovered) ? (
             <>
               <IconButton
                 icon={I.check}

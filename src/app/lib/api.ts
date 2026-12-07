@@ -66,8 +66,11 @@ export type CompileMode = "clean" | "tracked";
 
 export interface Session {
   initial: string | null;
-  home: string;
+  /** null for a guest. */
+  home: string | null;
   version: string;
+  /** Set when this page came in through an invitation. */
+  guest?: import("./collab.ts").Guest;
 }
 
 export type SaveReason =
@@ -112,12 +115,16 @@ export const api = {
   forget: (path: string) => call<{ ok: true }>(`/api/recent?path=${q(path)}`, { method: "DELETE" }),
   open: (path: string) => call<Doc>("/api/open", json("POST", { path })),
   doc: (path: string) => call<Doc>(`/api/doc?path=${q(path)}`),
-  save: (path: string, text: string, baseVersion: string | null, reason: SaveReason, keepalive = false) =>
-    call<{ version: string }>(`/api/doc?path=${q(path)}`, { ...json("PUT", { text, baseVersion, reason }), keepalive }),
+  /** Save; `merged` (with the text) when changes made meanwhile were merged in. */
+  save: (path: string, text: string, baseVersion: string | null, reason: SaveReason, o: { by: string; client: string; keepalive?: boolean }) =>
+    call<{ version: string; text?: string; merged?: boolean }>(`/api/doc?path=${q(path)}`, {
+      ...json("PUT", { text, baseVersion, reason, by: o.by, client: o.client }),
+      keepalive: !!o.keepalive,
+    }),
   history: (path: string) => call<{ entries: HistoryEntry[] }>(`/api/history?path=${q(path)}`).then((r) => r.entries),
   historyEntry: (path: string, id: number) =>
     call<{ entry: HistoryEntry; text: string }>(`/api/history/entry?path=${q(path)}&id=${id}`),
-  events: (path: string) => new EventSource(`/api/events?path=${q(path)}`),
+  events: (path: string, client: string) => new EventSource(`/api/events?path=${q(path)}&client=${client}`),
   texProject: (path: string) => call<TexProject>(`/api/tex/project?path=${q(path)}`),
   /** Compile the LaTeX project the file belongs to (422 when it cannot be built at all, such as no TeX installed). */
   compile: (path: string, mode: CompileMode) => call<CompileResult>(`/api/tex/compile?path=${q(path)}&mode=${mode}`, { method: "POST" }),

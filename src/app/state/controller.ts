@@ -30,6 +30,7 @@ import {
   formatOf,
   langOf,
   macroDefs,
+  merge3,
   originalText,
   parse,
   reject,
@@ -48,6 +49,8 @@ import {
   type TexTableOp,
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
+import { clientId, collabApi, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
+import { setAuthored, setPeers } from "../editor/presence.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
   insertBlock,
@@ -79,6 +82,8 @@ import {
   previewExtensions,
   rawMode,
   renderMode,
+  lockExt,
+  roleLock,
   sourceExtensions,
   type EditorHost,
 } from "../editor/setup.ts";
@@ -148,6 +153,9 @@ const EMPTY: DocSnapshot = {
 
 const DEBOUNCE = 400;
 
+const DECIDE = new Set<SaveReason>(["accept", "reject", "accept-all", "reject-all"]);
+const ROLE_VERB = { view: "only view", comment: "comment", suggest: "suggest", edit: "edit" } as const;
+
 export class Controller implements EditorHost {
   readonly docView: EditorView;
   readonly srcView: EditorView;
@@ -166,6 +174,8 @@ export class Controller implements EditorHost {
   private pendingReason: SaveReason | null = null;
   private inflight = false;
   private again = false;
+  /** Another page saved while this one's save was in flight. */
+  private behind = false;
   private freshTimer: ReturnType<typeof setTimeout> | null = null;
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
   private openSeq = 0;
@@ -185,6 +195,7 @@ export class Controller implements EditorHost {
         view.update(trs);
         this.mirror(trs, this.docView);
         if (trs.some((tr) => tr.selection && tr.isUserEvent("select"))) this.activeAtCursor(view);
+        if (trs.some((tr) => tr.selection)) this.tellPresence(view);
         this.emit("update", { view });
       },
     });
@@ -231,10 +242,74 @@ export class Controller implements EditorHost {
   // ---------------------------------------------------------------- editor host
 
   suggesting() {
-    return this.as !== null || this.mode === "suggesting";
+    return this.as !== null || this.mode === "suggesting" || myRole() === "suggest";
   }
   author() {
-    return this.as ?? (getSettings().author.trim().replace(/[^\w.-]/g, "") || "human");
+    return this.as ?? getGuest()?.name ?? (getSettings().author.trim().replace(/[^\w.-]/g, "") || "human");
+  }
+  /** View and comment roles: no typing in the document. */
+  locked() {
+    return !may("suggest");
+  }
+  /** Tell the others in a shared document where this page's cursor is. */
+  private tellPresence(view: EditorView) {
+    const path = this.snap.path;
+    if (!path || !isShared()) return;
+    sendPresence(path, () => {
+      const { from, to } = view.state.selection.main;
+      const heads = this.texHeadingsOrOutline(from);
+      return { from, to, section: heads, active: this.snap.active !== null ? String(this.snap.active) : null, name: this.author() };
+    });
+  }
+
+  /** The title of the section around `pos`. */
+  private texHeadingsOrOutline(pos: number): string | null {
+    const text = this.text;
+    const before = text.slice(0, pos);
+    const re = this.lang === "latex" ? /\\(?:sub)*section\*?\{([^}]*)\}/g : this.lang === "typst" ? /^=+\s+(.+)$/gm : /^#{1,6}\s+(.+)$/gm;
+    let last: string | null = null;
+    for (const m of before.matchAll(re)) last = m[1].trim();
+    return last ? last.slice(0, 120) : null;
+  }
+
+  // ---------------------------------------------------------------- who wrote it
+
+  private authorsOn = false;
+  private authorsTimer: ReturnType<typeof setTimeout> | null = null;
+
+  setAuthorsView(on: boolean) {
+    this.authorsOn = on;
+    if (!on) {
+      const effects = setAuthored.of(null);
+      this.docView.dispatch({ effects });
+      this.srcView.dispatch({ effects });
+    } else this.refreshAuthors(0);
+  }
+
+  /** Read who wrote what for the saved version (after a save or a change from elsewhere). */
+  private refreshAuthors(delay = 400) {
+    if (!this.authorsOn) return;
+    if (this.authorsTimer) clearTimeout(this.authorsTimer);
+    this.authorsTimer = setTimeout(() => {
+      const path = this.snap.path;
+      if (!path) return;
+      collabApi.authors(path).then(
+        (r) => {
+          if (!this.authorsOn || path !== this.snap.path || r.version !== this.version || this.text !== this.savedText) return;
+          const effects = setAuthored.of(r.spans.map((s) => ({ ...s, color: s.by ? personColor(s.by) : "var(--fg-subtle)" })));
+          this.docView.dispatch({ effects });
+          this.srcView.dispatch({ effects });
+        },
+        () => undefined,
+      );
+    }, delay);
+  }
+
+  /** The role changed (joined, or the owner changed it): lock or unlock typing. */
+  roleChanged() {
+    const effects = roleLock.reconfigure(lockExt(this.locked()));
+    this.docView.dispatch({ effects });
+    this.srcView.dispatch({ effects });
   }
   /** Who an edit made through `suggestAs` is signed by, while it is made. */
   private as: string | null = null;
@@ -317,6 +392,7 @@ export class Controller implements EditorHost {
       }
     }
     if (trs.some((tr) => tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect)))) this.saveFolds();
+    if (trs.some((tr) => tr.selection || tr.docChanged)) this.tellPresence(this.docView);
     if (trs.some((tr) => tr.selection && tr.isUserEvent("select"))) {
       this.activeAtCursor(this.docView);
       // a click in the document brings the same place into view in the source beside it
@@ -801,7 +877,8 @@ export class Controller implements EditorHost {
     this.es = null;
     this.set({ ...EMPTY, path, name: basename(path), status: "loading", historyTick: this.snap.historyTick + 1 });
     try {
-      const doc = await api.open(path);
+      // a guest has the one shared file, and no recent files to add it to
+      const doc = getGuest() ? await api.doc(path) : await api.open(path);
       if (seq !== this.openSeq) return false;
       this.load(doc);
       this.connect(doc.path);
@@ -842,8 +919,25 @@ export class Controller implements EditorHost {
   }
 
   private connect(path: string) {
-    const es = api.events(path);
+    const es = api.events(path, clientId);
     this.es = es;
+    es.addEventListener("presence", (e) => {
+      try {
+        const list = JSON.parse((e as MessageEvent).data) as Presence[];
+        setPresence(list);
+        const peers = list
+          .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
+          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to! }));
+        const effects = setPeers.of(peers);
+        this.docView.dispatch({ effects });
+        this.srcView.dispatch({ effects });
+      } catch {
+        // ignored: the next one carries the whole list
+      }
+    });
+    es.addEventListener("collab", () => {
+      void refreshCollab(path).then(() => this.roleChanged());
+    });
     es.addEventListener("doc", (e) => {
       try {
         this.onRemote(JSON.parse((e as MessageEvent).data) as Doc);
@@ -876,15 +970,28 @@ export class Controller implements EditorHost {
       this.set({ dirty: false, status: "live" });
       return;
     }
-    if (local !== this.savedText || this.inflight) {
-      this.set({ conflict: doc, status: "conflict" });
+    if (this.inflight) {
+      // which came first is not known yet: read the file again once the save is answered
+      this.behind = true;
       return;
     }
     const prev = this.savedText;
+    let shown = doc.text;
+    if (local !== this.savedText) {
+      // unsaved edits here and a change there: keep both when they touch different text
+      const merged = merge3(this.savedText, local, doc.text);
+      if (merged === null) {
+        this.set({ conflict: doc, status: "conflict" });
+        return;
+      }
+      shown = merged;
+    }
     this.savedText = doc.text;
     this.version = doc.version;
-    this.applyRemote(doc.text);
-    this.set({ status: "live", dirty: false, conflict: null });
+    this.applyRemote(shown);
+    this.refreshAuthors();
+    if (shown !== doc.text) this.requestSave("edit");
+    else this.set({ status: "live", dirty: false, conflict: null });
     const summary = summarizeRemote(prev, doc.text, this.lang);
     this.pulse(summary.fresh);
     this.emit("remote", { summary, prev, next: doc.text });
@@ -955,12 +1062,20 @@ export class Controller implements EditorHost {
     this.inflight = true;
     this.set({ status: "saving" });
     try {
-      const { version } = await api.save(path, text, this.version, reason);
+      const r = await api.save(path, text, this.version, reason, { by: this.author(), client: clientId });
       if (path !== this.snap.path) return;
-      this.version = version;
-      this.savedText = text;
-      const dirty = this.text !== text;
+      this.version = r.version;
+      this.savedText = r.merged && r.text !== undefined ? r.text : text;
+      if (r.merged && r.text !== undefined) {
+        // the server merged in changes made meanwhile: show them, keeping what was typed since
+        const now = this.text;
+        const shown = now === text ? r.text : merge3(text, now, r.text);
+        if (shown === null) this.set({ conflict: { ...(await api.doc(path)) }, status: "conflict" });
+        else this.applyRemote(shown);
+      }
+      const dirty = this.text !== this.savedText;
       this.set({ status: dirty ? "saving" : "saved", dirty, lastSaved: Date.now() });
+      this.refreshAuthors();
       if (this.lang === "latex") this.refreshProject(1500);
       if (this.savedTimer) clearTimeout(this.savedTimer);
       this.savedTimer = setTimeout(() => {
@@ -969,6 +1084,11 @@ export class Controller implements EditorHost {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.body?.doc) {
         this.set({ conflict: err.body.doc as Doc, status: "conflict" });
+      } else if (err instanceof ApiError && err.status === 403) {
+        // the role does not allow it: put back what is saved
+        toast({ tone: "error", title: "Not saved", body: err.message, timeout: 6000 });
+        this.applyRemote(this.savedText);
+        this.set({ status: "live", dirty: false });
       } else {
         this.pendingReason = reason;
         this.set({ status: "offline", error: err instanceof Error ? err.message : String(err) });
@@ -977,6 +1097,10 @@ export class Controller implements EditorHost {
       }
     } finally {
       this.inflight = false;
+      if (this.behind && path === this.snap.path) {
+        this.behind = false;
+        void api.doc(path).then((d) => this.onRemote(d), () => undefined);
+      }
       if (this.again || (this.pendingReason && this.text !== this.savedText)) {
         this.again = false;
         if (this.snap.status !== "conflict") void this.flush();
@@ -987,7 +1111,7 @@ export class Controller implements EditorHost {
   private flushOnExit() {
     const path = this.snap.path;
     if (!path || this.text === this.savedText || this.snap.conflict) return;
-    void api.save(path, this.text, this.version, this.pendingReason ?? "edit", true).catch(() => {});
+    void api.save(path, this.text, this.version, this.pendingReason ?? "edit", { by: this.author(), client: clientId, keepalive: true }).catch(() => {});
   }
 
   /** Conflict: write the page's text over the disk version. */
@@ -1032,6 +1156,11 @@ export class Controller implements EditorHost {
     const view = this.docView;
     const cur = view.state.doc.toString();
     if (cur === next) return false;
+    const need = DECIDE.has(reason) ? "decide" : reason === "comment" ? "comment" : reason === "edit" && this.suggesting() ? "suggest" : "edit";
+    if (!may(need)) {
+      toast({ tone: "info", title: `You can ${ROLE_VERB[myRole()]} in this document`, timeout: 3500 });
+      return false;
+    }
     const spec: TransactionSpec = {
       changes: minimalChanges(cur, next),
       annotations: [bypass.of(true), reasonAnn.of(reason), Transaction.userEvent.of(`page.${reason}`), isolateHistory.of("full")],

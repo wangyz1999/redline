@@ -37,6 +37,7 @@ export function LeftPanel({
   onVersion,
   filesFocus,
   tabs = ["outline", "files", "history"],
+  only,
   extPanels = [],
   extTab = null,
   onExtTab,
@@ -56,11 +57,13 @@ export function LeftPanel({
   filesFocus: number;
   /** The tabs the profile keeps (Files is always there: it opens other files). */
   tabs?: LeftTab[];
+  /** Only these tabs, whatever the profile (a guest has no other files or history). */
+  only?: LeftTab[];
   extPanels?: ExtPanel[];
   extTab?: string | null;
   onExtTab?: (key: string | null) => void;
 }) {
-  const keep = tabs.includes("files") ? tabs : [...tabs, "files" as const];
+  const keep = only ? tabs.filter((t) => only.includes(t)) : tabs.includes("files") ? tabs : [...tabs, "files" as const];
   const shown: LeftTab = keep.includes(tab) ? tab : keep[0];
   const ext = extTab ? extPanels.find((p) => p.key === extTab) : undefined;
   const all = [

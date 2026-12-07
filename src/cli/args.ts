@@ -11,7 +11,7 @@ export interface Args {
   lists: Record<string, string[]>;
 }
 
-const VALUED = new Set(["port", "limit", "eol", "sections", "as", "compact", "unit", "o", "out", "file", "scope", "default", "ttl", "action", "choice"]);
+const VALUED = new Set(["port", "limit", "eol", "sections", "as", "compact", "unit", "o", "out", "file", "scope", "default", "ttl", "action", "choice", "quote", "section", "with", "note", "role", "expires", "since", "wait", "host", "url", "name"]);
 const REPEATED = new Set(["action", "choice"]);
 
 export function parseArgs(argv: string[]): Args {

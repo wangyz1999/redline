@@ -31,22 +31,23 @@ import {
   type UiScope,
   type UiValue,
 } from "../core/index.js";
+import { ownerName, readEvents, readShare } from "../server/collab.js";
 import { ensureWork } from "../server/docx.js";
-import { HOME } from "../server/store.js";
 import {
   addHint,
   addQuestion,
   patchUi,
   readInbox,
   readReport,
-  readServerInfo,
   setProfile,
   uiState,
+  type Change as UiChange,
   type InboxItem,
   type PageReport,
   type UiState,
 } from "../server/ui.js";
-import { fail, flag, readText, writeText, type Args } from "./args.js";
+import { fail, flag, readText, type Args } from "./args.js";
+import { callLive, callRemote, liveServer, load, postLive, remote, save, type Live } from "./live.js";
 
 // ---------------------------------------------------------------- helpers
 
@@ -55,38 +56,6 @@ export function actor(a: Args): string {
   const by = flag(a, "as") ?? process.env.REDLINE_AGENT ?? "agent";
   if (!/^[\w.-]{1,40}$/.test(by)) fail("--as is a name: letters, digits, . _ -");
   return by;
-}
-
-export interface Live {
-  port: number;
-  /** Pages listening for the setup. */
-  pages: number;
-}
-
-/** The running redline server for this ~/.redline, if any. */
-export async function liveServer(): Promise<Live | null> {
-  const info = await readServerInfo();
-  if (!info?.port) return null;
-  try {
-    const r = await fetch(`http://127.0.0.1:${info.port}/api/session`, { signal: AbortSignal.timeout(800) });
-    const s = (await r.json()) as { version?: unknown; home?: string; pages?: number };
-    if (!r.ok || typeof s.version !== "string") return null;
-    if (s.home && path.resolve(s.home) !== HOME) return null;
-    return { port: info.port, pages: s.pages ?? 0 };
-  } catch {
-    return null;
-  }
-}
-
-export async function postLive<T>(live: Live, route: string, body: unknown): Promise<T> {
-  const r = await fetch(`http://127.0.0.1:${live.port}${route}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const j = (await r.json().catch(() => ({}))) as { error?: string };
-  if (!r.ok) fail(j.error ?? `${route}: ${r.status}`);
-  return j as T;
 }
 
 /** What the open page reported, when a page is open. */
@@ -255,8 +224,8 @@ async function uiSchema(a: Args) {
 /** Which layer each setting goes to: --scope, else the setting's own scope. */
 function scopes(a: Args, ids: string[], file: string | null): Record<UiScope, string[]> {
   const forced = flag(a, "scope");
-  if (forced && forced !== "global" && forced !== "file") fail("--scope is global or file");
-  const out: Record<UiScope, string[]> = { global: [], file: [] };
+  if (forced && forced !== "global" && forced !== "file" && forced !== "session") fail("--scope is global, file or session");
+  const out: Record<UiScope, string[]> = { global: [], file: [], session: [] };
   for (const id of ids) {
     const s = uiSetting(id);
     if (!s) {
@@ -271,6 +240,7 @@ function scopes(a: Args, ids: string[], file: string | null): Record<UiScope, st
 }
 
 async function after(changed: number) {
+  if (remote()) return console.log(changed ? "done" : "nothing changed");
   const live = await liveServer();
   if (!changed) console.log("nothing changed");
   else console.log(live?.pages ? "the page follows now" : "the page picks this up when it opens");
@@ -283,35 +253,54 @@ async function uiSet(a: Args) {
     const c = coerce(id, v);
     if (!c.ok) fail(c.error);
   }
-  const live = await liveServer();
-  const file = targetFile(a, await openPage(live));
+  const r = remote();
+  const live = r ? null : await liveServer();
+  const file = r ? null : targetFile(a, await openPage(live));
   const by = actor(a);
-  const groups = scopes(a, Object.keys(raw), file);
+  const groups = scopes(a, Object.keys(raw), r ? "shared" : file);
   let n = 0;
-  for (const scope of ["global", "file"] as const) {
+  for (const scope of ["global", "file", "session"] as const) {
     if (!groups[scope].length) continue;
     const set = Object.fromEntries(groups[scope].map((id) => [id, raw[id]]));
-    const r = await patchUi({ scope, file, set, by, force: !!a.flags.force });
-    if (!r.ok) fail(r.error);
-    for (const c of r.changes) console.log(`${c.id}: ${c.from === undefined ? "(unset)" : showValue(c.id, c.from)} -> ${showValue(c.id, c.to!)}  (${scope === "file" ? path.basename(file!) : "global"})`);
-    n += r.changes.length;
+    const changes = await patchSome(a, scope, file, live, { set }, by);
+    for (const c of changes) console.log(`${c.id}: ${c.from === undefined ? "(unset)" : showValue(c.id, c.from)} -> ${showValue(c.id, c.to!)}  (${where(scope, file)})`);
+    n += changes.length;
   }
   await after(n);
+}
+
+const where = (scope: UiScope, file: string | null) => (scope === "file" ? (file ? path.basename(file) : "this document") : scope === "session" ? "this session" : "global");
+
+/**
+ * Change settings in one layer: on disk, or through the server for the session layer (it
+ * lives in the server) and for a shared document elsewhere.
+ */
+async function patchSome(a: Args, scope: UiScope, file: string | null, live: Live | null, what: { set?: Record<string, string>; unset?: string[] }, by: string) {
+  const force = !!a.flags.force;
+  const r = remote();
+  if (r) return (await callRemote<{ changes: UiChange[] }>(r, "PATCH", "/api/ui", { scope, ...what, by, force })).changes;
+  if (scope === "session") {
+    if (!live) fail("--scope session needs the page open: it lasts until redline stops");
+    return (await callLive<{ changes: UiChange[] }>(live, "PATCH", "/api/ui", { scope, path: file, ...what, by, force })).changes;
+  }
+  const p = await patchUi({ scope, file, ...what, by, force });
+  if (!p.ok) fail(p.error);
+  return p.changes;
 }
 
 async function uiUnset(a: Args) {
   const ids = a.pos.slice(2);
   if (!ids.length) fail("redline ui unset KEY...");
-  const live = await liveServer();
-  const file = targetFile(a, await openPage(live));
-  const groups = scopes(a, ids, file);
+  const r = remote();
+  const live = r ? null : await liveServer();
+  const file = r ? null : targetFile(a, await openPage(live));
+  const groups = scopes(a, ids, r ? "shared" : file);
   let n = 0;
-  for (const scope of ["global", "file"] as const) {
+  for (const scope of ["global", "file", "session"] as const) {
     if (!groups[scope].length) continue;
-    const r = await patchUi({ scope, file, unset: groups[scope], by: actor(a), force: !!a.flags.force });
-    if (!r.ok) fail(r.error);
-    for (const c of r.changes) console.log(`${c.id}: ${showValue(c.id, c.from!)} -> (unset)  (${scope === "file" ? path.basename(file!) : "global"})`);
-    n += r.changes.length;
+    const changes = await patchSome(a, scope, file, live, { unset: groups[scope] }, actor(a));
+    for (const c of changes) console.log(`${c.id}: ${showValue(c.id, c.from!)} -> (unset)  (${where(scope, file)})`);
+    n += changes.length;
   }
   await after(n);
 }
@@ -323,10 +312,16 @@ async function uiRun(a: Args) {
   if (cmd?.personOnly) fail(`${id} is for the person to run in the page`);
   const arg = a.pos.slice(3).join(" ");
   if (cmd?.arg && !arg) fail(`${id} takes ${cmd.arg}`);
-  const live = await liveServer();
-  if (!live) fail("no redline server is running: `redline FILE` opens the page");
-  if (!live.pages) fail("no page is open: `redline FILE` opens it");
-  const r = await postLive<{ delivered: number }>(live, "/api/ui/run", { command: id, ...(arg ? { arg } : {}), by: actor(a) });
+  const body = { command: id, ...(arg ? { arg } : {}), by: actor(a) };
+  const rm = remote();
+  let r: { delivered: number };
+  if (rm) r = await callRemote<{ delivered: number }>(rm, "POST", "/api/ui/run", body);
+  else {
+    const live = await liveServer();
+    if (!live) fail("no redline server is running: `redline FILE` opens the page");
+    if (!live.pages) fail("no page is open: `redline FILE` opens it");
+    r = await postLive<{ delivered: number }>(live, "/api/ui/run", body);
+  }
   console.log(`sent ${id}${arg ? ` ${arg}` : ""} to ${plural(r.delivered, "page")}`);
 }
 
@@ -372,13 +367,70 @@ async function uiProfiles(a: Args) {
 /** Who made a change: the author of its first signed note. */
 const authorOf = (c: Change) => c.notes.find((n) => n.author)?.author;
 
+/** Who is in a shared document, from `GET /api/collab`. */
+interface Collab {
+  shared: boolean;
+  owner: string | null;
+  me: { name: string | null; kind: string; role: string; owner: boolean; host: boolean };
+  people: { name: string; kind: string; role: string; owner: boolean }[];
+}
+
+function collabRow(c: { owner: string | null; host?: string | null; people: Collab["people"] }, last: number): string {
+  const people = c.people.map((p) => `@${p.name} ${p.role}${p.kind === "agent" ? " (agent)" : ""}`).join(", ");
+  return `owner @${c.owner}${people ? `; with ${people}` : ""}; events up to ${last} (redline events FILE --since ${last})`;
+}
+
+/** `context` for a shared document elsewhere (REDLINE_URL): what this invitation sees. */
+async function remoteContext(a: Args, r: NonNullable<ReturnType<typeof remote>>) {
+  const d = await load(undefined);
+  const [state, collab, ev] = await Promise.all([
+    callRemote<UiState>(r, "GET", "/api/ui"),
+    callRemote<Collab>(r, "GET", "/api/collab"),
+    callRemote<{ last: number }>(r, "GET", "/api/collab/events?since=0"),
+  ]);
+  const { changes } = parse(d.text, d.lang);
+  const stats = docStats(d.text, {}, d.lang);
+  const suggestions = changes.filter(isSuggestion);
+  const values = setValues(state);
+  const out = {
+    file: d.doc,
+    lang: d.lang,
+    remote: r.url,
+    you: collab.me,
+    review: { suggestions: suggestions.length, threads: changes.length - suggestions.length },
+    config: { ...readConfig(d.text).config, sections: stats.config.sections },
+    shared: { owner: collab.owner, people: collab.people, lastEvent: ev.last },
+    settings: values,
+    inbox: state.inbox,
+  };
+  if (a.flags.json) return json(out);
+  const L: string[] = [];
+  const row = (k: string, v: string) => L.push(`${k.padEnd(10)}${v}`);
+  row(path.basename(d.doc), `shared from ${r.url}; you are @${collab.me.name} (${collab.me.role})`);
+  row("review", `${plural(suggestions.length, "suggestion")}, ${plural(changes.length - suggestions.length, "comment thread")}`);
+  const limit = stats.config.limit;
+  if (limit) {
+    const over = stats.sections.filter((s) => s.over).map((s, k) => `${k + 1}. ${quote(s.title, 30)} over`);
+    row("budget", over.length ? over.join("; ") : `every section within ${limit} ${stats.config.unit}`);
+  }
+  row("shared", collabRow(collab, ev.last));
+  if (values.length) row("settings", values.map((x) => `${x.id}=${showValue(x.id, x.value)}`).join("; "));
+  console.log(L.join("\n"));
+}
+
 export async function cmdContext(a: Args) {
+  const rm = remote();
+  if (rm) return remoteContext(a, rm);
   const file = docFile(a.pos[1] ?? fail("redline context FILE"));
   const format = formatOf(file);
   const lang = langOf(file);
   const { file: editPath, text } = await readText(file);
   const live = await liveServer();
-  const [report, state, inbox] = await Promise.all([openPage(live), uiState(file, text), readInbox()]);
+  const [report, state, inbox, share, events] = await Promise.all([openPage(live), uiState(file, text), readInbox(), readShare(file), readEvents(file)]);
+  const lastEvent = events.at(-1)?.seq ?? 0;
+  const shared = share
+    ? { owner: ownerName(share), host: share.host, people: share.invites.map((i) => ({ name: i.name, kind: i.kind, role: i.role, owner: share.owner === i.id })), lastEvent }
+    : null;
   const me = actor(a);
   const person = String(state.settings.author || "human").toLowerCase();
   const { changes } = parse(text, lang);
@@ -438,6 +490,8 @@ export async function cmdContext(a: Args) {
     budgetPanel: state.budget,
     inbox: { open: state.inbox, answered },
     extensions: state.extensions.map((e) => ({ id: e.id, name: e.name, state: e.state, ...(e.error ? { error: e.error } : {}) })),
+    ...(shared ? { shared } : {}),
+    ...(lastEvent ? { lastEvent } : {}),
     errors: state.errors,
   };
   if (a.flags.json) return json(out);
@@ -468,6 +522,7 @@ export async function cmdContext(a: Args) {
   for (const it of state.inbox) row("inbox", `${it.kind} ${it.id} by @${it.by}: ${quote(it.text, 60)}${it.kind === "question" ? ` (default ${it.default}, until ${it.expires?.slice(0, 16).replace("T", " ")})` : ""}`);
   for (const x of answered) row("answered", `${x.id} ${quote(x.text, 40)} -> ${x.answer}${x.dismissed ? " (dismissed: the default stands)" : x.byDefault ? " (no answer: the default)" : ""}, ${ago(x.at)}`);
   for (const e of out.extensions) row("extension", `${e.id} ${e.state}${e.error ? `: ${e.error}` : ""}`);
+  if (shared) row("shared", collabRow(shared, lastEvent));
   for (const e of state.errors) row("error", e);
   console.log(L.join("\n"));
 }
@@ -496,6 +551,11 @@ export async function cmdHint(a: Args) {
     if (eq < 1) fail(`--action is LABEL=COMMAND, got ${x}`);
     return { label: x.slice(0, eq).trim(), command: x.slice(eq + 1).trim() };
   });
+  const rm = remote();
+  if (rm) {
+    const item = await callRemote<InboxItem>(rm, "POST", "/api/ui/hint", { text, by: actor(a), actions });
+    return console.log(`hint ${item.id} sent`);
+  }
   const r = await addHint({ text, by: actor(a), file: fileFlag(a), actions });
   if (!r.ok) fail(r.error);
   const live = await liveServer();
@@ -509,18 +569,26 @@ export async function cmdAsk(a: Args) {
     const eq = x.indexOf("=");
     return eq < 0 ? { label: x.trim() } : { label: x.slice(0, eq).trim(), command: x.slice(eq + 1).trim() };
   });
-  const r = await addQuestion({ text, by: actor(a), file: fileFlag(a), choices, default: flag(a, "default"), ttlMs: parseTtl(flag(a, "ttl")) });
-  if (!r.ok) fail(r.error);
-  const until = new Date(r.item.expires!);
+  const rm = remote();
+  const q = { text, by: actor(a), choices, default: flag(a, "default"), ttlMs: parseTtl(flag(a, "ttl")) };
+  let item: InboxItem;
+  if (rm) item = await callRemote<InboxItem>(rm, "POST", "/api/ui/ask", q);
+  else {
+    const r = await addQuestion({ ...q, file: fileFlag(a) });
+    if (!r.ok) fail(r.error);
+    item = r.item;
+  }
+  const until = new Date(item.expires!);
   console.log(
-    `question ${r.item.id}: unanswered by ${until.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}, "${r.item.default}" stands; \`redline context FILE\` shows the answer`,
+    `question ${item.id}: unanswered by ${until.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}, "${item.default}" stands; \`redline context FILE\` shows the answer`,
   );
 }
 
 // ---------------------------------------------------------------- redline config
 
 export async function cmdConfig(a: Args) {
-  const { file, text, crlf } = await readText(a.pos[1]);
+  const d = await load(a.pos[1]);
+  const { doc: file, text } = d;
   const set = pairs(a.pos.slice(2), "config");
   if (!Object.keys(set).length) {
     const { config, range } = readConfig(text);
@@ -529,7 +597,7 @@ export async function cmdConfig(a: Args) {
   }
   const r = updateConfig(text, formatOf(file), set);
   if (!r.ok) fail(r.error);
-  await writeText(file, r.text, crlf);
+  await save(d, r.text, { by: actor(a), reason: "settings" });
   const { range } = readConfig(r.text);
   console.log(range ? r.text.slice(range[0], range[1]).trim() : "settings comment removed");
 }

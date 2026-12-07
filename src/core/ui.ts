@@ -16,8 +16,9 @@
  */
 
 export type UiValue = string | number | boolean;
-export type UiScope = "global" | "file";
-export type UiSource = "default" | "profile" | "global" | "file";
+/** Where a value is stored: for every file, for one file, or for this session only (the server's memory). */
+export type UiScope = "global" | "file" | "session";
+export type UiSource = "default" | "profile" | "global" | "file" | "session";
 
 export const READING_FONT_IDS = [
   "source-serif-4",
@@ -54,6 +55,7 @@ export interface PageSettings {
   split: number;
   budgetPanel: "auto" | "show" | "hide";
   tips: boolean;
+  authors: boolean;
 }
 
 export interface UiSetting {
@@ -86,6 +88,7 @@ export const UI_SETTINGS: readonly UiSetting[] = [
   { id: "editor.size", field: "editorFontSize", type: "number", min: 11, max: 18, default: 13.5, scope: "global", group: "Source", label: "Source text size", description: "Font size of the source view, in pixels." },
   { id: "mode", field: "mode", type: "enum", values: ["editing", "suggesting"], default: "editing", scope: "global", group: "Review", label: "Mode", description: "Editing changes the text directly; Suggesting records every edit as a suggestion." },
   { id: "view", field: "view", type: "enum", values: ["document", "split", "markdown", "pdf"], valueLabels: { markdown: "source" }, default: "document", scope: "file", group: "Layout", label: "View", description: "Document, document and source side by side, source only, or document and PDF (LaTeX, Typst)." },
+  { id: "review.authors", field: "authors", type: "boolean", default: false, scope: "global", group: "Review", label: "Who wrote it", description: "Mark the text by who wrote it and who approved it, from the saves redline saw." },
   { id: "doc.mode", field: "docMode", type: "enum", values: ["markup", "final", "original"], default: "markup", scope: "file", group: "Review", label: "Show", description: "The text with its markup, as if every suggestion were accepted (final), or rejected (original)." },
   { id: "panel.left.open", field: "leftOpen", type: "boolean", default: true, scope: "global", group: "Layout", label: "Left panel", description: "Show the outline, files and history panel." },
   { id: "panel.right.open", field: "rightOpen", type: "boolean", default: true, scope: "global", group: "Layout", label: "Right panel", description: "Show the review and budget panel." },
@@ -172,8 +175,8 @@ export interface Resolved {
   at?: string;
 }
 
-/** Layer the values: default, then the profile, then global, then this file. Bad stored values are skipped. */
-export function resolveUi(layers: { profile?: Record<string, UiValue> | null; global?: UiLayer | null; file?: UiLayer | null }): Record<string, Resolved> {
+/** Layer the values: default, then the profile, then global, then this file, then this session. Bad stored values are skipped. */
+export function resolveUi(layers: { profile?: Record<string, UiValue> | null; global?: UiLayer | null; file?: UiLayer | null; session?: UiLayer | null }): Record<string, Resolved> {
   const out: Record<string, Resolved> = {};
   for (const s of UI_SETTINGS) {
     let r: Resolved = { value: s.default, source: "default" };
@@ -182,7 +185,7 @@ export function resolveUi(layers: { profile?: Record<string, UiValue> | null; gl
       const c = coerce(s.id, p);
       if (c.ok) r = { value: c.value, source: "profile" };
     }
-    for (const source of ["global", "file"] as const) {
+    for (const source of ["global", "file", "session"] as const) {
       const layer = layers[source];
       const v = layer?.values?.[s.id];
       if (v === undefined) continue;
@@ -225,6 +228,7 @@ export const UI_COMMANDS: readonly UiCommand[] = [
   { id: "settings.open", label: "Settings", group: "Page", description: "Open the Settings dialog." },
   { id: "help.open", label: "Help", group: "Page", description: "Shortcuts and the markup cheat sheet.", keys: "?" },
   { id: "export.open", label: "Export…", group: "Document", description: "Open the Export dialog." },
+  { id: "share.open", label: "Share…", group: "Document", description: "Invite people and agents to this document and set what each may do.", personOnly: true },
   { id: "files.open", label: "Open a file…", group: "Document", description: "Show the files tab with its search." },
   { id: "doc.save", label: "Save now", group: "Document", description: "Write pending edits to disk.", keys: "Ctrl+S" },
   { id: "pdf.compile", label: "Compile the PDF", group: "Document", description: "Build the PDF (LaTeX, Typst) and show it beside the document." },

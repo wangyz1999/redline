@@ -14,7 +14,12 @@
  *   server.json               the running server's port, for the CLI
  *
  * Editing these files by hand works the same as the CLI: the server notices.
+ *
+ * Someone invited to a shared document has a setup of their own: the same files under
+ * people/<invite id>/ (their requests run `asPerson`), and no extensions or user.css (those
+ * are the host's). Settings for this session only live in the server's memory, per person.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -44,7 +49,23 @@ import {
 } from "../core/index.js";
 import { HOME, fileKey, hashText, readJson, serial } from "./store.js";
 
-export const UI_DIR = () => path.join(HOME, "ui");
+interface Person {
+  /** Where their setup lives. */
+  root: string;
+  /** Their session settings' key. */
+  key: string;
+  guest: boolean;
+}
+
+const person = new AsyncLocalStorage<Person>();
+const root = () => person.getStore()?.root ?? HOME;
+
+/** Run `fn` with the setup of someone invited to a document (`id`: their invite). */
+export function asPerson<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  return person.run({ root: path.join(HOME, "people", id), key: id, guest: true }, fn);
+}
+
+export const UI_DIR = () => path.join(root(), "ui");
 const SETTINGS = () => path.join(UI_DIR(), "settings.json");
 const FILES = () => path.join(UI_DIR(), "files");
 const INBOX = () => path.join(UI_DIR(), "inbox.json");
@@ -111,12 +132,33 @@ export interface Patch {
 
 export const isPerson = (by: string | undefined) => by === "user";
 
+let inServer = false;
+/** This process is the server (session settings can live here). */
+export function markServer() {
+  inServer = true;
+}
+
+/** Settings for this session only, per person (the host is "host"). */
+const sessions = new Map<string, UiLayer>();
+const sessionLayer = () => {
+  const key = person.getStore()?.key ?? "host";
+  let layer = sessions.get(key);
+  if (!layer) sessions.set(key, (layer = { values: {}, meta: {} }));
+  return layer;
+};
+
+/** Forget one person's session settings (their invite ended). */
+export function dropSession(id: string) {
+  sessions.delete(id);
+}
+
 /**
  * Change stored values. Every value is checked first; nothing is written when one is bad, or
  * when an agent would change a value the person set (unless `force`: the person asked).
  */
 export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] } | { ok: false; error: string; owned?: string[] }> {
   if (p.scope === "file" && !p.file) return { ok: false, error: "a file is needed for file scope" };
+  if (p.scope === "session" && !inServer) return { ok: false, error: "session settings live in the running server: open the page first (redline FILE)" };
   const set: Record<string, UiValue> = {};
   for (const [id, raw] of Object.entries(p.set ?? {})) {
     const c = coerce(id, raw);
@@ -124,10 +166,10 @@ export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] }
     set[id] = c.value;
   }
   for (const id of p.unset ?? []) if (!UI_SETTINGS.some((s) => s.id === id)) return { ok: false, error: `no setting ${id}` };
-  const target = p.scope === "file" ? fileLayerPath(p.file!) : SETTINGS();
+  const target = p.scope === "session" ? "session" : p.scope === "file" ? fileLayerPath(p.file!) : SETTINGS();
   const global = p.scope === "file" && !isPerson(p.by) && !p.force ? await readGlobal() : null;
   const r = await serial(target, async () => {
-    const layer: UiLayer & Partial<FileLayer> = p.scope === "file" ? await readFileLayer(p.file!) : await readGlobal();
+    const layer: UiLayer & Partial<FileLayer> = p.scope === "session" ? sessionLayer() : p.scope === "file" ? await readFileLayer(p.file!) : await readGlobal();
     const out: Change[] = [];
     const meta = (layer.meta ??= {});
     if (!isPerson(p.by) && !p.force) {
@@ -153,7 +195,7 @@ export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] }
       delete layer.values[id];
       delete meta[id];
     }
-    if (out.length) await writeJsonAtomic(target, layer);
+    if (out.length && p.scope !== "session") await writeJsonAtomic(target, layer);
     return { owned: null, changes: out };
   });
   if (r.owned) return { ok: false, owned: r.owned, error: `the person set ${r.owned.join(", ")}; change ${r.owned.length > 1 ? "them" : "it"} only when they ask (--force)` };
@@ -450,12 +492,13 @@ export async function readServerInfo(): Promise<{ port: number; pid: number } | 
  * while the person types.
  */
 export async function uiState(file: string | null, text: string | null, detected?: Detection | null): Promise<UiState> {
+  const guest = !!person.getStore()?.guest;
   const [global, layer, user, css, extensions, inbox] = await Promise.all([
     readGlobal(),
     file ? readFileLayer(file) : Promise.resolve(null),
     userProfiles(),
-    readUserCss(),
-    listExtensions(),
+    guest ? Promise.resolve("") : readUserCss(),
+    guest ? Promise.resolve([]) : listExtensions(),
     readInbox(),
   ]);
   const profiles = allProfiles(user.profiles);
@@ -476,7 +519,7 @@ export async function uiState(file: string | null, text: string | null, detected
       ...(active.panels ? { panels: active.panels } : {}),
     };
   }
-  const values = resolveUi({ profile: active?.settings ?? null, global, file: layer });
+  const values = resolveUi({ profile: active?.settings ?? null, global, file: layer, session: inServer ? sessionLayer() : null });
   const limit = file && text !== null ? readConfig(text).config.limit : null;
   return {
     schema: { settings: UI_SETTINGS, commands: UI_COMMANDS },

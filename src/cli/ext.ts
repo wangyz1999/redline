@@ -9,7 +9,8 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { EXT_DIR, listExtensions, requestExtension, setExtension } from "../server/ui.js";
 import { fail, type Args } from "./args.js";
-import { actor, liveServer } from "./ui.js";
+import { liveServer } from "./live.js";
+import { actor } from "./ui.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
