@@ -8,7 +8,11 @@ import {
   parse,
   readConfig,
   scanTypst,
+  typstFigures,
+  typstHeadingNumbers,
   typstHeadings,
+  typstImageArgs,
+  typstNumber,
   typstToPlain,
   writeConfig,
   DEFAULT_CONFIG,
@@ -123,5 +127,52 @@ describe("Typst", () => {
     expect(intro.exportText).toContain("parched");
     expect(intro.exportText).not.toContain("Introduction");
     expect(cleanText(src, "typst")).toContain("is parched");
+  });
+});
+
+describe("typst numbering and figures", () => {
+  it("applies numbering patterns as Typst does", () => {
+    expect(typstNumber("1.", [1])).toBe("1.");
+    expect(typstNumber("1.", [1, 2])).toBe("1.2.");
+    expect(typstNumber("1.1", [2, 3, 4])).toBe("2.3.4");
+    expect(typstNumber("1.a)", [2, 3])).toBe("2.c)");
+    expect(typstNumber("I.1", [2, 3])).toBe("II.3");
+    expect(typstNumber("(A)", [28])).toBe("(AB)");
+    expect(typstNumber("i.", [14])).toBe("xiv.");
+  });
+
+  it("numbers headings after #set heading(numbering: ...)", () => {
+    const src = `= Before\n#set heading(numbering: "1.1")\n= One\n== Sub\n== Sub\n= Two <two>\n=== Deep\n#set heading(numbering: none)\n= Off\n`;
+    const nums = typstHeadingNumbers(src);
+    const by = Object.fromEntries(typstHeadings(src).map((h) => [h.title, nums[h.start]]));
+    // as in Typst, a heading before the rule still counts
+    expect(by).toEqual({ Before: undefined, One: "2", Sub: "2.2", Two: "3", Deep: "3.1.1", Off: undefined });
+    expect(typstHeadingNumbers("#set heading(numbering: \"I.\")\n= A\n= B\n")).toEqual({ 30: "I.", 34: "II." });
+  });
+
+  it("finds figures, their kind, number, image, caption and label", () => {
+    const src = `#figure(
+  image("img/glacier.jpg", width: 70%),
+  caption: [A *glacier*.],
+) <glacier>
+${DOC.slice(DOC.indexOf("#figure"))}
+#figure([#image("b.png")], caption: [Second.])
+#figure(\`\`\`py
+x = 1
+\`\`\`, caption: [Code.])
+`;
+    const figs = typstFigures(src);
+    expect(figs.map((f) => [f.kind, f.supplement, f.num, f.label ?? null])).toEqual([
+      ["image", "Figure", 1, "glacier"],
+      ["table", "Table", 1, "tab"],
+      ["image", "Figure", 2, null],
+      ["raw", "Listing", 1, null],
+    ]);
+    expect(figs[0].image).toEqual({ path: "img/glacier.jpg", width: 0.7 });
+    expect(src.slice(...figs[0].caption!)).toBe("A *glacier*.");
+    expect(src.slice(figs[0].captionKey!, figs[0].captionKey! + 8)).toBe("caption:");
+    expect(src.slice(...figs[1].caption!)).toBe("Water used in one _month_.");
+    expect(figs[2].image).toEqual({ path: "b.png", width: null });
+    expect(typstImageArgs('#image("a \\"b\\".png", height: 2cm)')).toEqual({ path: 'a "b".png', width: null });
   });
 });

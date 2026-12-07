@@ -441,3 +441,176 @@ export function typstToPlain(src: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+// ---------------------------------------------------------------- numbering and figures
+
+const ROMAN: [number, string][] = [
+  [1000, "m"],
+  [900, "cm"],
+  [500, "d"],
+  [400, "cd"],
+  [100, "c"],
+  [90, "xc"],
+  [50, "l"],
+  [40, "xl"],
+  [10, "x"],
+  [9, "ix"],
+  [5, "v"],
+  [4, "iv"],
+  [1, "i"],
+];
+
+function counter(kind: string, n: number): string {
+  if (kind === "1") return String(n);
+  if (kind === "a" || kind === "A") {
+    let s = "";
+    for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(97 + ((k - 1) % 26)) + s;
+    return kind === "A" ? s.toUpperCase() : s || "0";
+  }
+  if (kind === "i" || kind === "I") {
+    let s = "";
+    let k = n;
+    for (const [v, r] of ROMAN)
+      while (k >= v) {
+        s += r;
+        k -= v;
+      }
+    return kind === "I" ? s.toUpperCase() : s || "0";
+  }
+  return String(n);
+}
+
+/**
+ * A numbering pattern applied to counters as Typst applies it: `"1."` gives `1.2.` for a
+ * second-level heading, `"1.a)"` gives `2.c)`, `"I.1"` gives `II.3`. Counters past the
+ * pattern's last one repeat it.
+ */
+export function typstNumber(pattern: string, numbers: number[]): string {
+  const pieces: [string, string][] = [];
+  let prefix = "";
+  for (const ch of pattern) {
+    if ("1aAiI".includes(ch)) {
+      pieces.push([prefix, ch]);
+      prefix = "";
+    } else prefix += ch;
+  }
+  if (!pieces.length) return pattern;
+  const suffix = prefix;
+  let out = "";
+  numbers.forEach((n, k) => {
+    if (k < pieces.length) out += pieces[k][0] + counter(pieces[k][1], n);
+    else {
+      const [p, kind] = pieces[pieces.length - 1];
+      out += (p || suffix) + counter(kind, n);
+    }
+  });
+  return out + suffix;
+}
+
+/** The string pattern of a `numbering:` argument, null for `none`, undefined when absent or not a plain string. */
+function numberingArg(text: string): string | null | undefined {
+  const m = /\bnumbering\s*:\s*(?:"((?:[^"\\]|\\.)*)"|(none)\b)/.exec(text);
+  if (!m) return undefined;
+  return m[2] ? null : m[1];
+}
+
+/**
+ * Heading numbers by the start of each heading, from top-level `#set heading(numbering: ...)`
+ * rules: each applies to the headings after it, `none` turns numbering off.
+ */
+export function typstHeadingNumbers(src: string, tokens: TypstToken[] = scanTypst(src)): Record<number, string> {
+  const out: Record<number, string> = {};
+  let pattern: string | null = null;
+  const counts: number[] = [];
+  for (const t of tokens) {
+    if (t.kind === "code" && t.statement && t.name === "set" && /^#set\s+heading\s*\(/.test(src.slice(t.from, t.to))) {
+      const p = numberingArg(src.slice(t.from, t.to));
+      if (p !== undefined) pattern = p;
+      continue;
+    }
+    if (t.kind !== "heading") continue;
+    const level = t.level ?? 1;
+    if (counts.length >= level) {
+      counts[level - 1]++;
+      counts.length = level;
+    } else while (counts.length < level) counts.push(1);
+    if (pattern) out[t.from] = typstNumber(pattern, counts);
+  }
+  return out;
+}
+
+export interface TypstImage {
+  path: string;
+  /** Width as a fraction of the text column (`width: 80%`), when given. */
+  width: number | null;
+}
+
+/** The path and width of `image("path", width: 80%)` (with or without the `#`). */
+export function typstImageArgs(text: string): TypstImage | null {
+  const m = /^#?image\s*\(\s*"((?:[^"\\]|\\.)*)"/.exec(text.trim());
+  if (!m) return null;
+  const w = /\bwidth\s*:\s*(\d+(?:\.\d+)?)\s*%/.exec(text);
+  return { path: m[1].replace(/\\(.)/g, "$1"), width: w ? Number(w[1]) / 100 : null };
+}
+
+export interface TypstFigure {
+  from: number;
+  to: number;
+  kind: "image" | "table" | "raw" | "other";
+  /** What its number reads with: Figure, Table, Listing, or its own supplement. */
+  supplement: string;
+  /** Its number among figures of its kind, 1-based. */
+  num: number;
+  image?: TypstImage;
+  /** Where `caption:` starts, and its content (brackets excluded). */
+  captionKey?: number;
+  caption?: [number, number];
+  label?: string;
+}
+
+const SUPPLEMENT: Record<TypstFigure["kind"], string> = { image: "Figure", table: "Table", raw: "Listing", other: "Figure" };
+
+/** Every `#figure(...)` at the top level or inside content, numbered per kind in order. */
+export function typstFigures(src: string, tokens: TypstToken[] = scanTypst(src)): TypstFigure[] {
+  const out: TypstFigure[] = [];
+  const nums: Record<string, number> = {};
+  for (const t of flatTypst(tokens)) {
+    if (t.kind !== "code" || t.name !== "figure") continue;
+    const text = src.slice(t.from, t.to);
+    const open = text.indexOf("(");
+    if (open < 0) continue;
+    const body = text.slice(open + 1).trimStart();
+    const explicit = /\bkind\s*:\s*(image|table|raw)\b/.exec(text)?.[1] as TypstFigure["kind"] | undefined;
+    let kind: TypstFigure["kind"] = explicit ?? "other";
+    let image: TypstImage | undefined;
+    if (/^image\s*\(/.test(body)) {
+      kind = explicit ?? "image";
+      image = typstImageArgs(body) ?? undefined;
+    } else if (/^table\s*\(/.test(body)) kind = explicit ?? "table";
+    else if (/^(raw\s*\(|`)/.test(body)) kind = explicit ?? "raw";
+    else if (body.startsWith("[")) {
+      const inner = /^\[\s*#?image\s*\(/.test(body) ? typstImageArgs(body.replace(/^\[\s*/, "")) : null;
+      if (inner) {
+        kind = explicit ?? "image";
+        image = inner;
+      }
+    }
+    const supplement = /\bsupplement\s*:\s*\[([^\]]*)\]/.exec(text)?.[1].trim() || /\bsupplement\s*:\s*"([^"]*)"/.exec(text)?.[1] || SUPPLEMENT[kind];
+    nums[supplement] = (nums[supplement] ?? 0) + 1;
+    const fig: TypstFigure = { from: t.from, to: t.to, kind, supplement, num: nums[supplement], ...(image ? { image } : {}) };
+    const cap = /\bcaption\s*:\s*\[/g;
+    for (let m = cap.exec(text); m; m = cap.exec(text)) {
+      const bracket = t.from + m.index + m[0].length;
+      const block = t.blocks?.find(([a]) => a === bracket);
+      if (block) {
+        fig.captionKey = t.from + m.index;
+        fig.caption = block;
+        break;
+      }
+    }
+    const label = /^[ \t]*<([\p{L}\p{N}_:.-]+)>/u.exec(src.slice(t.to, t.to + 120));
+    if (label) fig.label = label[1];
+    out.push(fig);
+  }
+  return out;
+}

@@ -2364,3 +2364,7 @@ button.rl-peek-chip:hover {
   box-shadow: none;
   border: 0;
 }
+.cm-lp-typfig > .cm-lp-image.is-block {
+  display: block;
+  margin: 0.2em auto 0.45em;
+}

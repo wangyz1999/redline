@@ -6,24 +6,60 @@
  * only sets things up (`#set`, `#show`, `#let`, `#import` at the top) folds into one card that
  * opens on a click, runs of commented-out lines likewise; other code stays visible but quiet.
  * Math keeps its Typst source (it is not LaTeX, so KaTeX cannot draw it) in a math tint.
+ * Headings carry their numbers when `#set heading(numbering: ...)` asks for them; images
+ * show, and a figure shows its image and "Figure 2:" before a caption that stays editable.
  *
  * Runs in two steps around the CriticMarkup layer (livePreview.ts): `typstBlocks` before it,
  * `typstInline` after it.
  */
-import { Decoration } from "@codemirror/view";
-import { readConfig, scanTypst, type TypstToken } from "../../core/index.ts";
+import { Decoration, WidgetType } from "@codemirror/view";
+import { readConfig, scanTypst, typstFigures, typstHeadingNumbers, typstImageArgs, type TypstFigure, type TypstToken } from "../../core/index.ts";
 import { fmt } from "../lib/util.ts";
 import type { LPContext } from "./livePreview.ts";
 import { isOpen, openAt } from "./openBlocks.ts";
-import { BlockWidget, BulletWidget, FenceWidget, FoldWidget, LabelWidget, SettingsWidget } from "./widgets.ts";
+import { BlockWidget, BulletWidget, FenceWidget, FoldWidget, ImageWidget, LabelWidget, SettingsWidget, TextWidget } from "./widgets.ts";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Tokens per document, computed once per text. */
-let cache: { src: string; tokens: TypstToken[] } | null = null;
+/** Tokens per document, computed once per text, with heading numbers and figures. */
+let cache: { src: string; tokens: TypstToken[]; numbers?: Record<number, string>; figures?: Map<number, TypstFigure> } | null = null;
 function tokensOf(src: string): TypstToken[] {
   if (cache?.src !== src) cache = { src, tokens: scanTypst(src) };
   return cache.tokens;
+}
+function numbersOf(src: string): Record<number, string> {
+  const tokens = tokensOf(src);
+  return (cache!.numbers ??= typstHeadingNumbers(src, tokens));
+}
+function figuresOf(src: string): Map<number, TypstFigure> {
+  const tokens = tokensOf(src);
+  return (cache!.figures ??= new Map(typstFigures(src, tokens).map((f) => [f.from, f])));
+}
+
+/** A figure's image and its "Figure 2:" label, drawn in place of the code before the caption. */
+class FigureHeadWidget extends WidgetType {
+  constructor(
+    readonly image: { path: string; width: number | null } | null,
+    readonly label: string,
+  ) {
+    super();
+  }
+  eq(o: FigureHeadWidget) {
+    return o.label === this.label && o.image?.path === this.image?.path && o.image?.width === this.image?.width;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cm-lp-typfig";
+    if (this.image) el.append(new ImageWidget(this.image.path, this.image.path, this.image.width, "cm-lp-image cm-lp-teximage is-block").toDOM());
+    const label = document.createElement("span");
+    label.className = "cm-lp-caplabel";
+    label.textContent = this.label;
+    el.append(label);
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
 }
 
 export function typstBlocks(ctx: LPContext) {
@@ -138,8 +174,11 @@ export function typstInline(ctx: LPContext) {
           const line = doc.lineAt(t.from);
           ctx.addLine(line.from, `cm-lp-h cm-lp-h${Math.min(t.level ?? 1, 4)}`);
           if (!ro && depth === 0) out.push(Decoration.widget({ widget: new FoldWidget(ctx.isFolded(line.to)), side: -1 }).range(line.from));
-          if (!onLines(t.from, t.to)) hideMd(t.from, t.to);
-          else addMark(t.from, t.to, mark("cm-lp-mdmark"));
+          if (!onLines(t.from, t.to)) {
+            hideMd(t.from, t.to);
+            const num = depth === 0 ? numbersOf(src)[t.from] : undefined;
+            if (num) out.push(Decoration.widget({ widget: new LabelWidget(num, "cm-lp-secnum"), side: 1 }).range(t.to));
+          } else addMark(t.from, t.to, mark("cm-lp-mdmark"));
           break;
         }
         case "strong":
@@ -216,6 +255,16 @@ export function typstInline(ctx: LPContext) {
       return;
     }
     const near = touches(t.from, t.to);
+    if (t.name === "image" && !near) {
+      const img = typstImageArgs(src.slice(t.from, t.to));
+      if (img) {
+        const line = doc.lineAt(t.from);
+        const whole = !src.slice(line.from, t.from).trim() && !src.slice(t.to, line.to).trim();
+        replaceWith(t.from, t.to, Decoration.replace({ widget: new ImageWidget(img.path, img.path, img.width, `cm-lp-image cm-lp-teximage${whole ? " is-block" : ""}`) }));
+        return;
+      }
+    }
+    if (t.name === "figure" && figure(t)) return;
     const style: Record<string, string> = { strong: "cm-lp-strong", emph: "cm-lp-em", underline: "cm-lp-underline", strike: "cm-lp-strike", smallcaps: "cm-lp-sc", highlight: "cm-lp-mark", footnote: "cm-lp-footnote" };
     const last = blocks[blocks.length - 1];
     // `#name(...)[content]` with one trailing content block: hide the head, show the content
@@ -243,6 +292,40 @@ export function typstInline(ctx: LPContext) {
       if (t.to > at) addMark(at, t.to, mark("cm-lp-texsrc"));
     }
     if (t.children) visit(t.children, depth + 1);
+  };
+
+  /**
+   * A figure: the image (or the quiet source of its table or code) and "Figure 2:" before the
+   * caption, which stays editable; the source comes back when the cursor is outside the caption.
+   * False when it is drawn as plain code instead.
+   */
+  const figure = (t: TypstToken): boolean => {
+    const f = figuresOf(src).get(t.from);
+    if (!f) return false;
+    const label = `${f.supplement} ${f.num}${f.caption ? ":" : ""}`;
+    const cap = f.caption;
+    const head = cap ? f.image ? t.from : f.captionKey! : t.from;
+    const headTo = cap ? cap[0] : t.to;
+    if (touches(head, headTo) || (cap && touches(cap[1], t.to)) || !free(t.from, t.to)) return false;
+    if (cap && !f.image) {
+      // a table or listing keeps its source, quietly; only the caption reads as a caption
+      let at = t.from;
+      for (const [a, b] of (t.blocks ?? []).filter(([a]) => a < f.captionKey!)) {
+        if (a > at) addMark(at, a, mark("cm-lp-texsrc"));
+        at = b;
+      }
+      if (f.captionKey! > at) addMark(at, f.captionKey!, mark("cm-lp-texsrc"));
+    }
+    replaceWith(head, headTo, Decoration.replace({ widget: f.image || !cap ? new FigureHeadWidget(f.image ?? null, label) : new TextWidget(label, "cm-lp-caplabel") }));
+    if (cap) {
+      addMark(cap[0], cap[1], mark("cm-lp-caption"));
+      hideMd(cap[1], t.to);
+      const inCaption = (t.children ?? []).filter((c) => c.from >= cap[0] && c.to <= cap[1]);
+      const others = (t.children ?? []).filter((c) => c.to <= f.captionKey!);
+      visit(inCaption, 1);
+      if (!f.image) visit(others, 1);
+    }
+    return true;
   };
 
   visit(tokens, 0);
