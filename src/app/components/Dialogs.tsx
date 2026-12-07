@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { cleanText, compact, frontMatterRange, langOf, readConfig, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
+import { FORMAT_LABEL, cleanText, compact, formatOf, frontMatterRange, hasPdf, readConfig, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
 import { copyHtml, richCopy } from "../lib/richcopy.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { EDITOR_FONTS, READING_FONTS, type Settings } from "../lib/settings.ts";
@@ -167,7 +167,7 @@ const REVIEW_KEYS: [string, string][] = [
 
 export function HelpDialog({ path, me, onClose }: { path: string | null; me: string; onClose: () => void }) {
   const prompt = agentPrompt(path, me);
-  const shortcuts = path && langOf(path) === "latex" ? SHORTCUTS.map(([l, k]): [string, string[]] => (l === "Switch view" ? [l, ["Alt", "1–4"]] : [l, k])) : SHORTCUTS;
+  const shortcuts = path && hasPdf(formatOf(path)) ? SHORTCUTS.map(([l, k]): [string, string[]] => (l === "Switch view" ? [l, ["Alt", "1–4"]] : [l, k])) : SHORTCUTS;
   const cheats: [string, React.ReactNode, string][] = [
     ["{++added++}", <span className="rl-ref-ins">added</span>, "Insertion"],
     ["{--deleted--}", <span className="rl-ref-del">deleted</span>, "Deletion"],
@@ -243,7 +243,42 @@ function download(text: string, name: string, type: string) {
 }
 
 export function ExportDialog({ text, name, lang = "markdown", onClose }: { text: string; name: string; path?: string | null; lang?: Lang; onClose: () => void }) {
-  return lang === "latex" ? <TexExport text={text} name={name} onClose={onClose} /> : <MarkdownExport text={text} name={name} onClose={onClose} />;
+  if (lang === "latex") return <TexExport text={text} name={name} onClose={onClose} />;
+  if (lang === "markdown") return <MarkdownExport text={text} name={name} onClose={onClose} />;
+  return <SourceExport text={text} name={name} lang={lang} onClose={onClose} />;
+}
+
+/** Typst and plain text: the clean source, settings line removed. */
+function SourceExport({ text, name, lang, onClose }: { text: string; name: string; lang: Lang; onClose: () => void }) {
+  const cfg = readConfig(text).config;
+  const out = useMemo(() => {
+    const { range } = readConfig(text);
+    return cleanText(range ? text.slice(0, range[0]) + text.slice(range[1]) : text, lang);
+  }, [text, lang]);
+  const ext = /\.\w+$/.exec(name)?.[0] ?? ".txt";
+  return (
+    <Dialog
+      title={`Export ${FORMAT_LABEL[formatOf(name)]}`}
+      onClose={onClose}
+      width={640}
+      footer={
+        <>
+          <button type="button" className="rl-btn is-outline mr-auto" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, `.clean${ext}`), "text/plain;charset=utf-8")}>
+            <Icon icon={I.down} />
+            Download
+          </button>
+          <button type="button" className="rl-btn is-primary" onClick={() => void copyText(out).then(() => toast({ tone: "success", title: "Copied the whole document", timeout: 2500 }))}>
+            <Icon icon={I.copy} />
+            Copy
+          </button>
+        </>
+      }
+    >
+      <div className="p-5">
+        <pre className="rl-scroll max-h-[52vh] whitespace-pre-wrap rounded-lg border border-line bg-paper p-3 font-mono text-[11.5px] leading-relaxed">{out}</pre>
+      </div>
+    </Dialog>
+  );
 }
 
 function MarkdownExport({ text, name, onClose }: { text: string; name: string; onClose: () => void }) {
@@ -282,7 +317,7 @@ function MarkdownExport({ text, name, onClose }: { text: string; name: string; o
       width={640}
       footer={
         <>
-          <button type="button" className="rl-btn is-outline mr-auto" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, mode === "off" ? ".clean.md" : ".compact.md"), "text/markdown;charset=utf-8")}>
+          <button type="button" className="rl-btn is-outline mr-auto" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, `${mode === "off" ? ".clean" : ".compact"}${/\.(mdx|qmd|rmd)$/i.exec(name)?.[0] ?? ".md"}`), "text/markdown;charset=utf-8")}>
             <Icon icon={I.down} />
             Download
           </button>

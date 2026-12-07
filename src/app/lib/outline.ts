@@ -1,4 +1,4 @@
-import { amount, cleanText, harvestMacros, isSuggestion, scanTex, texHeadings, texTitle, type DocStats, type Lang, type Parsed } from "../../core/index.ts";
+import { amount, cleanText, harvestMacros, isSuggestion, scanTex, texHeadings, texTitle, typstHeadings, typstToPlain, type DocStats, type Lang, type Parsed } from "../../core/index.ts";
 import { threadOf } from "./changes.ts";
 
 export interface OutlineItem {
@@ -47,12 +47,23 @@ function texHeads(text: string, parsed: Parsed): { level: number; line: number; 
   });
 }
 
+function typstHeads(text: string): { level: number; line: number; from: number; title: string }[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  return typstHeadings(text).map((h) => {
+    let k = 0;
+    while (k + 1 < starts.length && starts[k + 1] <= h.start) k++;
+    const title = typstToPlain(cleanText(text.slice(h.titleFrom, h.titleTo), "typst")).replace(/\s+/g, " ").trim();
+    return { level: h.level, line: k + 1, from: starts[k], title: title || "(untitled)" };
+  });
+}
+
 export function buildOutline(text: string, parsed: Parsed, stats: DocStats | null, lang: Lang = "markdown"): OutlineItem[] {
-  const heads: { level: number; line: number; from: number; title: string }[] = lang === "latex" ? texHeads(text, parsed) : [];
+  const heads: { level: number; line: number; from: number; title: string }[] = lang === "latex" ? texHeads(text, parsed) : lang === "typst" ? typstHeads(text) : [];
   let fence: string | null = null;
   let pos = 0;
   const lines = text.split("\n");
-  if (lang !== "latex") lines.forEach((l, k) => {
+  if (lang === "markdown") lines.forEach((l, k) => {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;

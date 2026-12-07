@@ -18,10 +18,11 @@ import { findTables, frontMatterRange, isSuggestion, readConfig } from "../../co
 import { authorTone, threadOf } from "../lib/changes.ts";
 import { fmt } from "../lib/util.ts";
 import { criticField, type CriticState } from "./critic.ts";
-import { docLang } from "./langFacet.ts";
+import { docFormat, docLang } from "./langFacet.ts";
 import { widgetHost } from "./host.ts";
 import { TableWidget } from "./tableWidget.ts";
 import { texBlocks, texInline } from "./texPreview.ts";
+import { typstBlocks, typstInline } from "./typstPreview.ts";
 import { isOpen, openAt } from "./openBlocks.ts";
 import {
   BlockWidget,
@@ -287,12 +288,68 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
 
 function compute(state: EditorState): LP {
   const ctx = context(state);
-  if (state.facet(docLang) === "latex") {
+  const lang = state.facet(docLang);
+  if (lang === "latex") {
     texBlocks(ctx);
     criticStep(ctx);
     texInline(ctx);
+  } else if (lang === "typst") {
+    typstBlocks(ctx);
+    criticStep(ctx);
+    typstInline(ctx);
+  } else if (lang === "plain") {
+    criticStep(ctx);
+    settingsStep(ctx);
   } else markdown(ctx);
   return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true) };
+}
+
+/** The settings comment as one quiet line. */
+function settingsStep(ctx: LPContext) {
+  const { doc, src, quiet, state } = ctx;
+  const cfg = readConfig(src);
+  if (!cfg.range) return;
+  const line = doc.lineAt(cfg.range[0]);
+  const inside = !quiet && state.selection.ranges.some((r) => r.to > line.from && r.from < line.to);
+  if (!inside && ctx.free(line.from, line.to)) {
+    const { limit, eol, sections, compact } = cfg.config;
+    const parts = [limit ? `Limit ${fmt(limit)} per ${sections === "none" ? "document" : "section"}` : "No limit", eol === "crlf" ? "CRLF" : "LF"];
+    if (sections !== "none") parts.push(`Sections ${sections.toUpperCase()}`);
+    if (compact && compact !== "off") parts.push(`Compact ${compact}`);
+    ctx.replaceWith(line.from, line.to, Decoration.replace({ widget: new SettingsWidget(parts.join(" · ")) }));
+  } else ctx.addLine(cfg.range[0], "cm-lp-html-line");
+}
+
+/**
+ * What MDX, Quarto and R Markdown add to markdown, kept quiet so the prose reads: MDX `import`
+ * and `export` lines and JSX component lines, Quarto/R chunk options (`#|`) and fenced divs (`:::`).
+ */
+function formatExtras(ctx: LPContext) {
+  const format = ctx.state.facet(docFormat);
+  if (format !== "mdx" && format !== "quarto" && format !== "rmarkdown") return;
+  const { doc, code } = ctx;
+  let inFence = false;
+  let fenceInfo = "";
+  for (let l = 1; l <= doc.lines && l < 20000; l++) {
+    const line = doc.line(l);
+    const text = line.text;
+    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
+    if (fence) {
+      if (!inFence) fenceInfo = fence[2].trim();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      if (/^\{/.test(fenceInfo) && /^\s*#\|/.test(text)) ctx.addLine(line.from, "cm-lp-chunkopt-line");
+      continue;
+    }
+    if (code.hits(line.from, line.to)) continue;
+    if (format === "mdx") {
+      if (/^(import|export)\s/.test(text) || /^\s*<\/?[A-Z][\w.]*[\s/>]/.test(text) || /^\s*\{\/\*.*\*\/\}\s*$/.test(text)) {
+        ctx.addLine(line.from, "cm-lp-texsrc-line");
+      }
+    } else if (/^\s*:::/.test(text)) ctx.addLine(line.from, "cm-lp-div-line");
+  }
 }
 
 function markdown(ctx: LPContext) {
@@ -548,13 +605,15 @@ function markdown(ctx: LPContext) {
             replaceWith(first.from, last.to, Decoration.replace({ widget: new MathWidget(tex, true, true), block: true }));
             return false;
           }
+          const chunk = /^\{([\w.-]+)[\s,]*([^}]*)\}/.exec(lang);
+          const label = chunk ? [chunk[1], chunk[2].split(/[\s,]/)[0]].filter((x) => x && !x.includes("=")).join(" · ") : lang;
           linesOf(n.from, n.to, (_l, isFirst, isLast) =>
             `cm-lp-codeblock${isFirst ? " cm-lp-codeblock-first" : ""}${isLast ? " cm-lp-codeblock-last" : ""}${
               !inside && ((isFirst && last.number > first.number) || (isLast && /^\s*(`{3,}|~{3,})/.test(last.text))) ? " cm-lp-fence-line" : ""
             }`,
           );
           if (!inside) {
-            if (first.to > first.from) replaceWith(first.from, first.to, Decoration.replace({ widget: new FenceWidget(lang) }));
+            if (first.to > first.from) replaceWith(first.from, first.to, Decoration.replace({ widget: new FenceWidget(label) }));
             if (last.number > first.number && /^\s*(`{3,}|~{3,})\s*$/.test(last.text)) hideMd(last.from, last.to);
           } else {
             const marks = n.node.getChildren("CodeMark");
@@ -587,6 +646,7 @@ function markdown(ctx: LPContext) {
     },
   });
 
+  formatExtras(ctx);
 }
 
 export const livePreviewField = StateField.define<LP>({

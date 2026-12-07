@@ -24,7 +24,10 @@ export function BudgetPane({ stats, text, onJump }: { stats: DocStats; text: str
     const next = limit.trim() && Number.isFinite(n) && n > 0 ? Math.round(n) : null;
     if (next !== cfg.limit) write({ limit: next });
   };
-  const tex = controller.lang === "latex";
+  const lang = controller.lang;
+  // LaTeX and Typst count the printed text; their headings are sections and `=` lines
+  const tex = lang === "latex" || lang === "typst";
+  const typ = lang === "typst";
   const words = cfg.unit === "words";
   /** The amount the limit counts: characters or words. */
   const u = (m: Measure) => amount(m, cfg.unit);
@@ -80,9 +83,9 @@ export function BudgetPane({ stats, text, onJump }: { stats: DocStats; text: str
           <option value="words">words</option>
         </select>
         <select className={SELECT} aria-label="Count each section on its own" value={cfg.sections} onChange={(e) => write({ sections: e.target.value as SectionMode })}>
-          <option value="h1">{tex ? "per section" : "per # heading"}</option>
-          <option value="h2">{tex ? "per subsection" : "per ## heading"}</option>
-          <option value="h3">{tex ? "per subsubsection" : "per ### heading"}</option>
+          <option value="h1">{typ ? "per = heading" : tex ? "per section" : "per # heading"}</option>
+          <option value="h2">{typ ? "per == heading" : tex ? "per subsection" : "per ## heading"}</option>
+          <option value="h3">{typ ? "per === heading" : tex ? "per subsubsection" : "per ### heading"}</option>
           <option value="none">in total</option>
         </select>
         {!words && (cfg.limit || cfg.eol === "crlf") && (

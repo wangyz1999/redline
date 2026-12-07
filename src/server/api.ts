@@ -29,7 +29,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
-import { docStats, langOf } from "../core/index.js";
+import { DOC_EXTENSIONS, docStats, formatOf, hasPdf, isDocPath, langOf } from "../core/index.js";
 import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset, syncTexView } from "./tex.js";
 import {
   HOME,
@@ -44,7 +44,6 @@ import {
 } from "./store.js";
 
 export const VERSION = "0.1.0";
-const EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".txt", ".tex"]);
 
 export interface Doc {
   path: string;
@@ -105,15 +104,20 @@ function checkPath(p: string | null | undefined): string {
   if (!p) throw new HttpError(400, "path is required");
   if (!path.isAbsolute(p)) throw new HttpError(400, "path must be absolute");
   const abs = path.resolve(p);
-  if (!EXTENSIONS.has(path.extname(abs).toLowerCase())) {
-    throw new HttpError(415, `only ${[...EXTENSIONS].join(", ")} files can be opened`);
-  }
+  if (!isDocPath(abs)) throw new HttpError(415, `only ${DOC_EXTENSIONS.join(", ")} files can be opened`);
   return abs;
 }
 
 function checkTex(p: string | null | undefined): string {
   const abs = checkPath(p);
   if (langOf(abs) !== "latex") throw new HttpError(415, "only .tex files have a LaTeX project");
+  return abs;
+}
+
+/** A file that builds to a PDF: LaTeX or Typst. */
+function checkPdf(p: string | null | undefined): string {
+  const abs = checkPath(p);
+  if (!hasPdf(formatOf(abs))) throw new HttpError(415, "only .tex and .typ files build a PDF");
   return abs;
 }
 
@@ -350,7 +354,7 @@ export function createApi(options: ApiOptions = {}) {
       }
 
       case "POST /api/tex/compile": {
-        const file = checkTex(q("path"));
+        const file = checkPdf(q("path"));
         const mode = q("mode") === "tracked" ? "tracked" : "clean";
         try {
           return send(res, 200, await compileTex(file, mode));
@@ -360,7 +364,7 @@ export function createApi(options: ApiOptions = {}) {
       }
 
       case "GET /api/tex/synctex": {
-        const file = checkTex(q("path"));
+        const file = checkPdf(q("path"));
         const line = Number(q("line"));
         if (!Number.isFinite(line) || line < 1) throw new HttpError(400, "line must be a positive number");
         try {
@@ -371,7 +375,7 @@ export function createApi(options: ApiOptions = {}) {
       }
 
       case "GET /api/tex/pdf": {
-        const file = checkTex(q("path"));
+        const file = checkPdf(q("path"));
         const pdf = await builtPdf(file, q("mode") === "tracked" ? "tracked" : "clean");
         if (!pdf) throw new HttpError(404, "no PDF built yet");
         const data = await readFile(pdf);

@@ -159,7 +159,7 @@ async function cmdCount(a: Args) {
   const u = (m: { chars: number; words: number }) => amount(m, unit);
   const w = unit === "words" ? "words" : "chars";
   const lines = [
-    `${unit === "words" ? "word" : s.config.eol === "crlf" ? "CRLF" : "LF"} counting${lang === "latex" ? " of the printed text" : ""}, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}` +
+    `${unit === "words" ? "word" : s.config.eol === "crlf" ? "CRLF" : "LF"} counting${lang === "latex" || lang === "typst" ? " of the printed text" : ""}, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}` +
       (s.config.compact !== "off" ? `, counting the compact export (${s.config.compact})` : ""),
     `whole document: ${num(u(s.clean))} ${w} clean (all accepted), ${num(u(s.original))} original; ${s.pending} open suggestions, ${s.comments} comments`,
     "",
@@ -211,7 +211,7 @@ async function cmdClean(a: Args) {
   const { text, lang } = await readText(a.pos[1]);
   const which = a.pos[2];
   const stats = docStats(text, overrides(a.flags), lang);
-  if (!which) return process.stdout.write(lang === "latex" ? cleanText(withoutConfig(text), "latex") : exportOf(cleanText(text), stats.config));
+  if (!which) return process.stdout.write(lang === "markdown" ? exportOf(cleanText(text), stats.config) : cleanText(withoutConfig(text), lang));
   const { sections } = stats;
   const k = /^\d+$/.test(which) ? Number(which) - 1 : sections.findIndex((s) => s.title.toLowerCase() === which.toLowerCase());
   const s = sections[k];
@@ -301,7 +301,7 @@ async function cmdExport(a: Args) {
 
 async function cmdCompile(a: Args) {
   const { file, lang } = await readText(a.pos[1]);
-  if (lang !== "latex") fail("compile works on .tex files");
+  if (lang !== "latex" && lang !== "typst") fail("compile works on .tex and .typ files");
   const r = await compileTex(file, a.flags.tracked ? "tracked" : "clean");
   if (a.flags.json) return console.log(JSON.stringify(r, null, 2));
   console.log(`${r.ok ? "built" : r.pdf ? "built with errors" : "failed"}: ${r.root} (${r.engine}, ${(r.ms / 1000).toFixed(1)} s)`);

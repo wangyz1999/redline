@@ -172,7 +172,8 @@ export function parse(src: string, lang: Lang = "markdown"): Parsed {
   const starts = lineStarts(src);
   const segments: Segment[] = [];
   const changes: Change[] = [];
-  const md = lang === "markdown";
+  const md = lang === "markdown" || lang === "typst";
+  const tex = lang === "latex";
   let textStart = 0;
   let fence: string | null = null;
   let i = 0;
@@ -183,7 +184,7 @@ export function parse(src: string, lang: Lang = "markdown"): Parsed {
 
   while (i < src.length) {
     const atLineStart = i === 0 || src.charCodeAt(i - 1) === 10;
-    if (!md && src[i] === "\\") {
+    if (tex && src[i] === "\\") {
       const end = texVerbatimEnd(src, i);
       if (end > i) {
         i = end;

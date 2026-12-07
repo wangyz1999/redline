@@ -14,3 +14,4 @@ export * from "./bib.js";
 export * from "./texexport.js";
 export * from "./texnav.js";
 export * from "./textable.js";
+export * from "./typst.js";

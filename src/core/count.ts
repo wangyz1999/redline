@@ -13,16 +13,19 @@
  * With `sections=h1` every `# ` heading starts a section that is counted on its own, the
  * heading line excluded (it is the title of the form field, not part of the answer).
  *
- * A LaTeX file keeps the same settings in a comment line, `% redline: limit=250 unit=words`.
+ * A LaTeX file keeps the same settings in a comment line, `% redline: limit=250 unit=words`,
+ * a Typst file in `// redline: ...`, and an MDX file in a JSX comment block, `{` slash star
+ * `redline: ...` star slash `}` (MDX has no HTML comments).
  * There `h1` is the top sectioning level (`\section`, or `\chapter` in a book), the
  * abstract is a section of its own, and what is counted is the prose LaTeX prints: the
  * body without its preamble, commands reduced to their text, floats to their captions.
  */
 import { compact, type CompactMode } from "./compact.js";
 import { changeDelta, cleanText, isSuggestion, lineOf, originalText, parse, type Change } from "./critic.js";
-import type { Lang } from "./lang.js";
+import type { Format, Lang } from "./lang.js";
 import { harvestMacros, scanTex, texHeadings, type MacroTable } from "./tex.js";
 import { texTitle, texToPlain } from "./texrender.js";
+import { typstHeadings, typstToPlain } from "./typst.js";
 
 export type Eol = "lf" | "crlf";
 export type SectionMode = "h1" | "h2" | "h3" | "none";
@@ -42,13 +45,34 @@ export const DEFAULT_CONFIG: Config = { limit: null, eol: "lf", sections: "h1", 
 
 const CONFIG_RE = /<!--\s*redline:([^]*?)-->[ \t]*\n?/;
 const TEX_CONFIG_RE = /^[ \t]*%[ \t]*redline:([^\n]*)(?:\n|$)/m;
+const TYPST_CONFIG_RE = /^[ \t]*\/\/[ \t]*redline:([^\n]*)(?:\n|$)/m;
+const MDX_CONFIG_RE = /\{\/\*\s*redline:([^]*?)\*\/\}[ \t]*\n?/;
 
-export function readConfig(src: string): { config: Config; range: [number, number] | null } {
-  const md = CONFIG_RE.exec(src);
-  const tex = TEX_CONFIG_RE.exec(src);
-  const m = md && (!tex || md.index <= tex.index) ? md : tex;
+export type ConfigSyntax = "html" | "tex" | "typst" | "mdx";
+const SYNTAX_RE: [ConfigSyntax, RegExp][] = [
+  ["html", CONFIG_RE],
+  ["tex", TEX_CONFIG_RE],
+  ["typst", TYPST_CONFIG_RE],
+  ["mdx", MDX_CONFIG_RE],
+];
+
+/** How a file of this language or format writes its settings comment. */
+export function configSyntax(kind: Lang | Format): ConfigSyntax {
+  return kind === "latex" ? "tex" : kind === "typst" ? "typst" : kind === "mdx" ? "mdx" : "html";
+}
+
+export function readConfig(src: string): { config: Config; range: [number, number] | null; syntax: ConfigSyntax | null } {
+  let m: RegExpExecArray | null = null;
+  let syntax: ConfigSyntax | null = null;
+  for (const [kind, re] of SYNTAX_RE) {
+    const hit = re.exec(src);
+    if (hit && (!m || hit.index < m.index)) {
+      m = hit;
+      syntax = kind;
+    }
+  }
   const config: Config = { ...DEFAULT_CONFIG };
-  if (!m) return { config, range: null };
+  if (!m) return { config, range: null, syntax: null };
   for (const [, key, value] of m[1].matchAll(/(\w+)\s*=\s*([^\s]+)/g)) {
     if (key === "limit") config.limit = /^\d+$/.test(value) ? Number(value) : null;
     else if (key === "eol" && (value === "lf" || value === "crlf")) config.eol = value;
@@ -56,18 +80,23 @@ export function readConfig(src: string): { config: Config; range: [number, numbe
     else if (key === "compact" && ["off", "safe", "max"].includes(value)) config.compact = value as CompactMode;
     else if (key === "unit" && (value === "chars" || value === "words")) config.unit = value;
   }
-  return { config, range: [m.index, m.index + m[0].length] };
+  return { config, range: [m.index, m.index + m[0].length], syntax };
 }
 
-/** Write the settings comment, replacing the existing one or adding it as the first line. */
-export function writeConfig(src: string, config: Config, lang: Lang = "markdown"): string {
+/**
+ * Write the settings comment, replacing the existing one (in its own syntax) or adding it as
+ * the first line in the syntax of `kind`, a language or a format.
+ */
+export function writeConfig(src: string, config: Config, kind: Lang | Format = "markdown"): string {
+  const md = kind !== "latex" && kind !== "typst";
   const parts = [`sections=${config.sections}`];
-  if (lang === "markdown" || config.eol !== "lf") parts.push(`eol=${config.eol}`);
+  if (md || config.eol !== "lf") parts.push(`eol=${config.eol}`);
   if (config.limit) parts.unshift(`limit=${config.limit}`);
   if (config.unit === "words") parts.splice(config.limit ? 1 : 0, 0, "unit=words");
-  if (config.compact !== "off" && lang === "markdown") parts.push(`compact=${config.compact}`);
-  const line = lang === "latex" ? `% redline: ${parts.join(" ")}\n` : `<!-- redline: ${parts.join(" ")} -->\n`;
-  const { range } = readConfig(src);
+  if (config.compact !== "off" && md && kind !== "plain" && kind !== "text") parts.push(`compact=${config.compact}`);
+  const { range, syntax } = readConfig(src);
+  const body = parts.join(" ");
+  const line = { tex: `% redline: ${body}\n`, typst: `// redline: ${body}\n`, mdx: `{/* redline: ${body} */}\n`, html: `<!-- redline: ${body} -->\n` }[syntax ?? configSyntax(kind)];
   return range ? src.slice(0, range[0]) + line + src.slice(range[1]) : line + src;
 }
 
@@ -99,8 +128,8 @@ export function amount(m: Measure, unit: Unit): number {
  */
 export function changeAmount(c: Change, unit: Unit, eol: Eol = "lf", lang: Lang = "markdown"): number {
   if (!isSuggestion(c)) return 0;
-  if (lang === "markdown" && unit === "chars") return changeDelta(c, eol);
-  const m = (s: string) => amount(measure(lang === "latex" ? texToPlain(s) : s, eol), unit);
+  if ((lang === "markdown" || lang === "plain") && unit === "chars") return changeDelta(c, eol);
+  const m = (s: string) => amount(measure(lang === "latex" ? texToPlain(s) : lang === "typst" ? typstToPlain(s) : s, eol), unit);
   return m(c.newText) - m(c.oldText);
 }
 
@@ -166,7 +195,7 @@ function headingLevel(mode: SectionMode): number {
 
 export function docStats(src: string, override: Partial<Config> = {}, lang: Lang = "markdown"): DocStats {
   const config = { ...readConfig(src).config, ...override };
-  if (lang === "latex") config.compact = "off";
+  if (lang !== "markdown") config.compact = "off";
   const { changes } = parse(src, lang);
   const pending = changes.filter(isSuggestion).length;
   const comments = changes.length - pending;
@@ -184,14 +213,27 @@ export function docStats(src: string, override: Partial<Config> = {}, lang: Lang
       sections: splitTexSections(src, config, macros),
     };
   }
-  const body = trimBody(stripConfig(src));
-  const sections = splitSections(src, config);
-  const clean = trimBody(cleanText(body));
+  if (lang === "typst") {
+    const body = stripConfig(src, lang);
+    const m = measure(typstToPlain(cleanText(body, lang)), config.eol);
+    return {
+      config,
+      clean: m,
+      counted: m,
+      original: measure(typstToPlain(originalText(body, lang)), config.eol),
+      pending,
+      comments,
+      sections: splitTypstSections(src, config),
+    };
+  }
+  const body = trimBody(stripConfig(src, lang));
+  const sections = splitSections(src, config, lang);
+  const clean = trimBody(cleanText(body, lang));
   return {
     config,
     clean: measure(clean, config.eol),
     counted: measure(exportOf(clean, config), config.eol),
-    original: measure(trimBody(originalText(body)), config.eol),
+    original: measure(trimBody(originalText(body, lang)), config.eol),
     pending,
     comments,
     sections,
@@ -252,15 +294,57 @@ export function splitTexSections(src: string, config: Config, macros: MacroTable
   return out;
 }
 
-export function splitSections(src: string, config: Config): Section[] {
+/**
+ * Sections of a Typst file: one per heading (`=`, `==`, ...) at or above the level, counted as
+ * the prose they print; what comes before the first heading is the front matter.
+ */
+export function splitTypstSections(src: string, config: Config): Section[] {
   const level = headingLevel(config.sections);
-  const { changes } = parse(src);
+  const { changes } = parse(src, "typst");
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src.charCodeAt(i) === 10) starts.push(i + 1);
+  const inChange = (pos: number) => changes.some((c) => pos > c.start && pos < c.end);
+  const heads = level ? typstHeadings(src).filter((h) => h.level <= level && !inChange(h.start)) : [];
+  const ranges: { title: string; line: number; start: number; end: number }[] = [];
+  ranges.push({ title: heads.length ? "Front matter" : "Document", line: 1, start: 0, end: heads.length ? heads[0].start : src.length });
+  heads.forEach((h, k) => {
+    ranges.push({
+      title: typstToPlain(cleanText(src.slice(h.titleFrom, h.titleTo), "typst")).replace(/\s+/g, " ").trim() || "(untitled)",
+      line: lineOf(starts, h.start),
+      start: Math.min(src.length, h.end + 1),
+      end: k + 1 < heads.length ? heads[k + 1].start : src.length,
+    });
+  });
+  const out: Section[] = [];
+  for (const r of ranges) {
+    const slice = stripConfig(src.slice(r.start, r.end), "typst");
+    const clean = typstToPlain(cleanText(slice, "typst"));
+    const original = typstToPlain(originalText(slice, "typst"));
+    if (r.title === "Front matter" && !clean && !original) continue;
+    const counted = measure(clean, config.eol);
+    out.push({
+      ...r,
+      clean: counted,
+      original: measure(original, config.eol),
+      counted,
+      exportText: clean,
+      pending: changes.filter((x) => isSuggestion(x) && x.start >= r.start && x.start < r.end).length,
+      over: config.limit ? amount(counted, config.unit) > config.limit : null,
+    });
+  }
+  return out;
+}
+
+export function splitSections(src: string, config: Config, lang: Lang = "markdown"): Section[] {
+  const level = headingLevel(config.sections);
+  const { changes } = parse(src, lang);
   const starts = [0];
   for (let i = 0; i < src.length; i++) if (src.charCodeAt(i) === 10) starts.push(i + 1);
   const inChange = (pos: number) => changes.some((c) => pos > c.start && pos < c.end);
 
   const heads: { title: string; at: number; bodyStart: number }[] = [];
-  if (level) {
+  // plain text has no headings: `#` is just a character there
+  if (level && lang !== "plain") {
     let fence: string | null = null;
     for (let n = 0; n < starts.length; n++) {
       const at = starts[n];
@@ -277,7 +361,7 @@ export function splitSections(src: string, config: Config): Section[] {
       }
       const h = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(line);
       if (h && h[1].length <= level && !inChange(at)) {
-        heads.push({ title: cleanText(h[2]).trim(), at, bodyStart: Math.min(end + 1, src.length) });
+        heads.push({ title: cleanText(h[2], lang).trim(), at, bodyStart: Math.min(end + 1, src.length) });
       }
     }
   }
@@ -296,9 +380,9 @@ export function splitSections(src: string, config: Config): Section[] {
 
   const out: Section[] = [];
   for (const r of ranges) {
-    const slice = stripConfig(src.slice(r.start, r.end));
-    const clean = trimBody(cleanText(slice));
-    const original = trimBody(originalText(slice));
+    const slice = stripConfig(src.slice(r.start, r.end), lang);
+    const clean = trimBody(cleanText(slice, lang));
+    const original = trimBody(originalText(slice, lang));
     if (r.title === "Preamble" && !clean && !original) continue;
     const exportText = exportOf(clean, config);
     const counted = measure(exportText, config.eol);

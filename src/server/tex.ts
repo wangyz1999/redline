@@ -7,6 +7,9 @@
  * every `.tex` file is written with all suggestions accepted (or, on request, with them
  * as tracked changes through the `changes` package). The user's folder is never written,
  * and auxiliary files stay in the mirror, so later builds are incremental.
+ *
+ * A Typst file builds the same way: its folder is mirrored with every `.typ` file clean, and
+ * `typst compile` runs in the mirror.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,6 +17,7 @@ import { copyFile, mkdir, readdir, readFile, stat, utimes, writeFile } from "nod
 import path from "node:path";
 import {
   cleanText,
+  formatOf,
   harvestColors,
   harvestMacros,
   isTexRoot,
@@ -300,6 +304,12 @@ async function mirror(rootDir: string, root: string, build: string, mode: Compil
       const top = depth === 0;
       if (top && (AUX.test(e.name) || e.name === `${job}.pdf`)) continue;
       await mkdir(path.dirname(dest), { recursive: true });
+      if (/\.typ$/i.test(e.name)) {
+        const out = cleanText(await readText(src), "typst");
+        const prev = await readFile(dest, "utf8").catch(() => null);
+        if (prev !== out) await writeFile(dest, out);
+        continue;
+      }
       if (/\.tex$/i.test(e.name)) {
         const text = await readText(src);
         let out = mode === "tracked" ? toChangesLatex(text) : cleanText(text, "latex");
@@ -405,7 +415,48 @@ export function compileTex(file: string, mode: CompileMode = "clean"): Promise<C
   return p;
 }
 
+/** Typst's short diagnostics: `file:line:col: error: message`. */
+export function readTypstLog(out: string, build: string, rootDir: string): CompileError[] {
+  const errors: CompileError[] = [];
+  for (const m of out.matchAll(/^(.+?):(\d+):(\d+): error: (.+)$/gm)) {
+    const abs = path.resolve(build, m[1]);
+    const rel = path.relative(build, abs);
+    errors.push({ file: rel.startsWith("..") ? abs : path.join(rootDir, rel), line: Number(m[2]), message: m[4].trim() });
+    if (errors.length >= 50) break;
+  }
+  if (!errors.length) for (const m of out.matchAll(/^error: (.+)$/gm)) errors.push({ file: null, line: null, message: m[1].trim() });
+  return errors;
+}
+
+async function doCompileTypst(file: string, mode: CompileMode): Promise<CompileResult> {
+  if (mode === "tracked") throw new Error("Typst has no tracked-changes PDF: build the clean one");
+  const t0 = Date.now();
+  const root = path.resolve(file);
+  const rootDir = path.dirname(root);
+  const build = buildDir(root);
+  await mirror(rootDir, root, build, "clean");
+  const job = path.basename(root, path.extname(root));
+  const pdfPath = path.join(build, `${job}.pdf`);
+  const r = await run("typst", ["compile", "--diagnostic-format", "short", "--root", build, path.basename(root), `${job}.pdf`], build, 120000);
+  if (r.missing) throw new Error("typst was not found: install it (https://github.com/typst/typst) and put it on PATH");
+  const after = await stat(pdfPath).then((s) => s.mtimeMs, () => 0);
+  const errors = r.code === 0 ? [] : readTypstLog(r.out, build, rootDir);
+  if (r.code !== 0 && !errors.length) errors.push({ file: null, line: null, message: r.out.trim().split("\n").pop() || "typst failed" });
+  return {
+    ok: r.code === 0 && after > 0,
+    root,
+    pdf: after > 0,
+    engine: "typst",
+    ms: Date.now() - t0,
+    errors,
+    undefinedRefs: [],
+    undefinedCites: [],
+    logTail: r.out.split(/\r?\n/).slice(-40).join("\n"),
+  };
+}
+
 async function doCompile(file: string, mode: CompileMode): Promise<CompileResult> {
+  if (formatOf(file) === "typst") return doCompileTypst(file, mode);
   const t0 = Date.now();
   const root = await findTexRoot(file);
   if (!root) throw new Error("no root file found: this file has no \\documentclass, no `% !TEX root` comment, and no file nearby inputs it");
@@ -457,7 +508,7 @@ async function doCompile(file: string, mode: CompileMode): Promise<CompileResult
 
 /** The last PDF built for `file`'s project, or null. */
 export async function builtPdf(file: string, mode: CompileMode = "clean"): Promise<string | null> {
-  const root = (await findTexRoot(file)) ?? file;
+  const root = formatOf(file) === "typst" ? path.resolve(file) : ((await findTexRoot(file)) ?? file);
   const pdf = path.join(buildDir(root) + (mode === "tracked" ? "-tracked" : ""), `${path.basename(root, path.extname(root))}.pdf`);
   return (await exists(pdf)) ? pdf : null;
 }
@@ -467,6 +518,7 @@ export async function builtPdf(file: string, mode: CompileMode = "clean"): Promi
  * the last PDF built: the page and the point, in PDF points from the page's top left.
  */
 export async function syncTexView(file: string, line: number, mode: CompileMode = "clean"): Promise<{ page: number; x: number; y: number } | null> {
+  if (formatOf(file) === "typst") return null;
   const root = (await findTexRoot(file)) ?? file;
   const build = buildDir(root) + (mode === "tracked" ? "-tracked" : "");
   const pdf = path.join(build, `${path.basename(root, path.extname(root))}.pdf`);

@@ -27,6 +27,7 @@ import {
   escapeCell,
   findTables,
   formatTable,
+  formatOf,
   langOf,
   macroDefs,
   originalText,
@@ -42,6 +43,7 @@ import {
   suggestRowInsert,
   writeConfig,
   type Config,
+  type Format,
   type Lang,
   type TexTableOp,
 } from "../../core/index.ts";
@@ -61,6 +63,7 @@ import { labelLanding, labelLoc, labelUses, macroLoc, paperLinks, samePath } fro
 import { assetUrl, forgetImages, setAssetDoc } from "../lib/pdfimage.ts";
 import { getSettings, loadFileState, saveFileState } from "../lib/settings.ts";
 import { texFigure, texInsertEnv, texSetColor, texTable, texToggleInline, texToggleLines, texWrapLink, type TexLine } from "../lib/texformat.ts";
+import { typstCodeBlock, typstFigure, typstMathBlock, typstSetColor, typstTable, typstToggleInline, typstToggleLines, typstWrapLink, type TypstLine } from "../lib/typstformat.ts";
 import { minimalChanges } from "../lib/textdiff.ts";
 import { toast } from "../lib/toast.ts";
 import { basename } from "../lib/util.ts";
@@ -265,6 +268,11 @@ export class Controller implements EditorHost {
     return langOf(this.snap.path);
   }
 
+  /** What the open file is: markdown, MDX, Quarto, R Markdown, LaTeX, Typst, text or Word. */
+  get docFormat(): Format {
+    return formatOf(this.snap.path);
+  }
+
   // ---------------------------------------------------------------- views
 
   private mirror(trs: readonly Transaction[], other: EditorView) {
@@ -316,21 +324,21 @@ export class Controller implements EditorHost {
 
   /** Both editors at the same text, history reset (a newly opened file). */
   private resetViews(text: string) {
-    const lang = this.lang;
-    this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup, lang) }));
-    this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this, lang) }));
-    this.previewView.setState(EditorState.create({ doc: "", extensions: previewExtensions(lang, this) }));
+    const format = this.docFormat;
+    this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup, format) }));
+    this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this, format) }));
+    this.previewView.setState(EditorState.create({ doc: "", extensions: previewExtensions(format, this) }));
     if (this.project) this.pushProject();
   }
 
   setShowMarkup(on: boolean) {
     this.showMarkup = on;
-    this.docView.dispatch({ effects: renderMode.reconfigure(on ? rawMode(this.lang) : livePreviewMode()) });
+    this.docView.dispatch({ effects: renderMode.reconfigure(on ? rawMode(this.docFormat) : livePreviewMode()) });
   }
 
   showPreview(text: string) {
     if (this.previewView.state.doc.toString() === text) return;
-    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions(this.lang, this) }));
+    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions(this.docFormat, this) }));
     if (this.project) this.previewView.dispatch({ effects: setTexProject.of(this.project) });
   }
 
@@ -390,7 +398,9 @@ export class Controller implements EditorHost {
         const src = view.state.doc.toString();
         const at = Math.min(pos, src.length);
         const lead = at === 0 ? "" : src[at - 1] !== "\n" ? "\n\n" : at > 1 && src[at - 2] !== "\n" ? "\n" : "";
-        const insert = `${lead}${this.lang === "latex" ? texFigure(ref) : `![](${ref.replace(/ /g, "%20")})`}\n`;
+        const lang = this.lang;
+        const figure = lang === "latex" ? texFigure(ref) : lang === "typst" ? typstFigure(ref) : `![](${ref.replace(/ /g, "%20")})`;
+        const insert = `${lead}${figure}\n`;
         view.dispatch({
           changes: { from: at, to: at, insert },
           selection: EditorSelection.cursor(at + insert.length),
@@ -1035,7 +1045,7 @@ export class Controller implements EditorHost {
     this.apply(addComment(this.text, from, to, clean(note), this.author(), this.lang), "comment");
   }
   setConfig(config: Config) {
-    this.apply(writeConfig(this.text, config, this.lang), "settings");
+    this.apply(writeConfig(this.text, config, this.docFormat), "settings");
   }
   convertLegacy() {
     this.apply(convertLegacy(this.text), "convert");
@@ -1051,7 +1061,9 @@ export class Controller implements EditorHost {
     const src = state.doc.toString();
     const { from, to } = range ?? state.selection.main;
     let r: FormatResult;
+    if (this.lang === "plain") return;
     if (this.lang === "latex") r = this.texFormat(src, from, to, name, arg);
+    else if (this.lang === "typst") r = this.typstFormat(src, from, to, name, arg);
     else switch (name) {
       case "bold":
       case "italic":
@@ -1096,6 +1108,37 @@ export class Controller implements EditorHost {
       scrollIntoView: true,
     });
     view.focus();
+  }
+
+  /** The Typst form of a formatting command. */
+  private typstFormat(src: string, from: number, to: number, name: FormatName, arg?: string | { rows: number; cols: number }): FormatResult {
+    switch (name) {
+      case "bold":
+      case "italic":
+      case "strike":
+      case "code":
+      case "math":
+        return typstToggleInline(src, from, to, name);
+      case "link":
+        return typstWrapLink(src, from, to, typeof arg === "string" ? arg : "https://");
+      case "color":
+        return typstSetColor(src, from, to, typeof arg === "string" ? arg : null);
+      case "codeblock":
+        return typstCodeBlock(src, from, to);
+      case "mathblock":
+        return typstMathBlock(src, from, to);
+      case "hr":
+        return insertBlock(src, from, from, "", "", "#line(length: 100%)");
+      case "table": {
+        const size = typeof arg === "object" ? arg : { rows: 2, cols: 3 };
+        const t = typstTable(size.rows, size.cols);
+        const r = insertBlock(src, from, from, "", "", t.text);
+        const at = r.edits[0].from + r.edits[0].insert.indexOf(t.text) + t.select[0];
+        return { ...r, anchor: at, head: at + (t.select[1] - t.select[0]) };
+      }
+      default:
+        return typstToggleLines(src, from, to, name as TypstLine);
+    }
   }
 
   /** The LaTeX form of a formatting command. */

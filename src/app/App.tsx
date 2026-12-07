@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { amount, cleanText, diffToCritic, docStats, hasLegacyMarkup, isSuggestion, langOf, originalText, parse, type Change } from "../core/index.ts";
+import { amount, cleanText, diffToCritic, docStats, formatOf, hasLegacyMarkup, hasPdf, isSuggestion, langOf, originalText, parse, type Change } from "../core/index.ts";
 import { Banner, Toasts, VersionBanner, Welcome } from "./components/Chrome.tsx";
 import { ExportDialog, HelpDialog, SettingsDialog } from "./components/Dialogs.tsx";
 import { DocOverlays } from "./components/DocOverlays.tsx";
@@ -125,6 +125,7 @@ export function App() {
   // ---- derived document state
   const text = useDeferredValue(doc.text);
   const lang = langOf(doc.path);
+  const format = formatOf(doc.path);
   const parsed = useMemo(() => parse(text, lang), [text, lang]);
   const stats = useMemo(() => (doc.path ? docStats(text, {}, lang) : null), [text, doc.path, lang]);
   const outline = useMemo<OutlineItem[]>(() => buildOutline(text, parsed, stats, lang), [text, parsed, stats, lang]);
@@ -247,7 +248,7 @@ export function App() {
         return;
       }
       if (e.altKey && !mod && ["1", "2", "3", "4"].includes(e.key)) {
-        if (e.key === "4" && langOf(controller.getSnapshot().path) !== "latex") return;
+        if (e.key === "4" && !hasPdf(formatOf(controller.getSnapshot().path))) return;
         e.preventDefault();
         set({ view: (["document", "split", "markdown", "pdf"] as const)[Number(e.key) - 1] });
         return;
@@ -396,7 +397,7 @@ export function App() {
   };
 
   // the PDF view is for LaTeX files; a markdown file shows the document instead
-  const view = settings.view === "pdf" && lang !== "latex" ? "document" : settings.view;
+  const view = settings.view === "pdf" && !hasPdf(format) ? "document" : settings.view;
   const hasFile = !!doc.path && doc.status !== "error";
   const showDoc = view !== "markdown";
   const showSrc = view === "split" || view === "markdown";
@@ -449,7 +450,7 @@ export function App() {
         doc={doc}
         settings={settings}
         set={set}
-        lang={lang}
+        format={format}
         pending={pending}
         comments={comments}
         narrow={narrow}

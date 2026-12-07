@@ -222,7 +222,7 @@ export function DocOverlays({
   }, [state, sel.head, sel.empty, enabled, suggesting, view]);
 
   const slashItems = useMemo(
-    () => (slash ? (controller.lang === "latex" ? TEX_SLASH_ITEMS : SLASH_ITEMS).filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
+    () => (slash ? (controller.lang === "latex" ? TEX_SLASH_ITEMS : controller.lang === "markdown" ? SLASH_ITEMS : []).filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
     [slash],
   );
 
@@ -381,7 +381,7 @@ export function DocOverlays({
           <span className="mx-0.5 h-4 w-px bg-line" />
           <IconButton icon={I.bold} label="Bold" kbd={`${MOD}+B`} small onClick={() => fmt("bold")} />
           <IconButton icon={I.italic} label="Italic" kbd={`${MOD}+I`} small onClick={() => fmt("italic")} />
-          {controller.lang !== "latex" && <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => fmt("strike")} />}
+          {controller.lang === "markdown" && <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => fmt("strike")} />}
           <IconButton icon={I.code} label="Inline code" kbd={`${MOD}+E`} small onClick={() => fmt("code")} />
           <IconButton icon={I.link} label="Link" kbd={`${MOD}+K`} small onClick={() => openPrompt("link")} />
           <IconButton icon={I.palette} label="Text color" small onClick={() => openPrompt("color")} />

@@ -2246,3 +2246,13 @@ button.rl-peek-chip:hover {
 .cm-lp-table.cm-lp-textable-editor .is-empty {
   height: 1.9em;
 }
+
+/* Quarto / R Markdown: chunk options (#|) and fenced divs (:::) stay quiet */
+.cm-lp-chunkopt-line {
+  color: var(--fg-subtle);
+}
+.cm-lp-div-line {
+  font-family: var(--editor-font);
+  font-size: 0.78em;
+  color: var(--fg-subtle);
+}

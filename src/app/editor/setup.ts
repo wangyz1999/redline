@@ -5,8 +5,9 @@
  *   source    raw markdown or LaTeX with CriticMarkup tinted, gutters and folding
  *   preview   read-only live preview for Final / Original / history versions
  *
- * Each takes the document's language: markdown, or LaTeX (`.tex`), which swaps the parser,
- * the highlighting, the folding and the live preview's rendering.
+ * Each takes the document's format: markdown (and MDX, Quarto, R Markdown), LaTeX, Typst or
+ * plain text, which swaps the parser, the highlighting, the folding and the live preview's
+ * rendering.
  */
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -34,11 +35,11 @@ import {
   type Command,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { findTables, isSuggestion, type Lang } from "../../core/index.ts";
+import { FORMAT_LABEL, findTables, isSuggestion, langOfFormat, typstHeadings, type Format } from "../../core/index.ts";
 import { threadOf } from "../lib/changes.ts";
 import { I, svg } from "../lib/icons.tsx";
 import { changeGutter, criticDecorations, criticField, mathTint } from "./critic.ts";
-import { docLang } from "./langFacet.ts";
+import { docFormat, docLang } from "./langFacet.ts";
 import { livePreview } from "./livePreview.ts";
 import { peekExtension, type PeekHost } from "./peek.ts";
 import { clippedSelection } from "./selection.ts";
@@ -94,10 +95,113 @@ const texFolding = foldService.of((state, lineStart, lineEnd) => {
   return end > lineEnd ? { from: lineEnd, to: end } : null;
 });
 
-/** What a document's language brings: its parser and what the editors know about it. */
-function language(lang: Lang): Extension[] {
-  if (lang === "latex") return [docLang.of("latex"), StreamLanguage.define(stex), texProjectField, texInfoField, openBlocks, texFolding];
-  return [docLang.of("markdown"), markdown({ base: markdownLanguage }), openBlocks];
+/** Typst sections fold to the next heading of the same or a higher level. */
+const typstFolding = foldService.of((state, lineStart, lineEnd) => {
+  if (state.facet(docLang) !== "typst") return null;
+  const line = state.doc.sliceString(lineStart, lineEnd);
+  const m = /^[ \t]*(=+)[ \t]/.exec(line);
+  if (!m) return null;
+  const level = m[1].length;
+  const text = state.doc.toString();
+  const next = typstHeadings(text).find((h) => h.start > lineEnd && h.level <= level);
+  let end = next ? state.doc.lineAt(next.start).from - 1 : state.doc.length;
+  while (end > lineEnd && /\s/.test(state.doc.sliceString(end - 1, end))) end--;
+  return end > lineEnd ? { from: lineEnd, to: end } : null;
+});
+
+/** Typst source highlighting: headings, emphasis, raw, math, comments, code. */
+const typstStream = StreamLanguage.define<{ raw: string | null; math: boolean; comment: number }>({
+  name: "typst",
+  startState: () => ({ raw: null, math: false, comment: 0 }),
+  token(stream, st) {
+    if (st.comment) {
+      while (!stream.eol()) {
+        if (stream.match("*/")) {
+          st.comment--;
+          if (!st.comment) return "comment";
+        } else if (stream.match("/*")) st.comment++;
+        else stream.next();
+      }
+      return "comment";
+    }
+    if (st.raw) {
+      if (stream.skipTo(st.raw)) {
+        stream.match(st.raw);
+        st.raw = null;
+      } else stream.skipToEnd();
+      return "monospace";
+    }
+    if (st.math) {
+      if (stream.skipTo("$")) {
+        stream.next();
+        st.math = false;
+      } else stream.skipToEnd();
+      return "atom";
+    }
+    if (stream.sol() && stream.match(/^[ \t]*=+[ \t]/)) {
+      const level = stream.current().trim().length;
+      stream.skipToEnd();
+      return level === 1 ? "heading1" : level === 2 ? "heading2" : level === 3 ? "heading3" : "heading4";
+    }
+    if (stream.match(/^https?:\/\/\S+/)) return "url";
+    if (stream.match("//")) {
+      stream.skipToEnd();
+      return "comment";
+    }
+    if (stream.match("/*")) {
+      st.comment = 1;
+      return "comment";
+    }
+    if (stream.match(/^```+/)) {
+      st.raw = stream.current();
+      return "monospace";
+    }
+    if (stream.match(/^`[^`]*`/)) return "monospace";
+    if (stream.match("$")) {
+      st.math = true;
+      return "atom";
+    }
+    if (stream.match(/^#(set|show|let|import|include|if|else|for|while|return|context)\b/)) return "keyword";
+    if (stream.match(/^#[\p{L}_][\p{L}\p{N}_.-]*/u)) return "tagName";
+    if (stream.match(/^<[\p{L}\p{N}_:.-]+>/u)) return "labelName";
+    if (stream.match(/^@[\p{L}\p{N}_:.-]*[\p{L}\p{N}_]/u)) return "link";
+    if (stream.match(/^"(?:[^"\\]|\\.)*"/)) return "string";
+    if (stream.match(/^\*[^*\n]+\*/)) return "strong";
+    if (stream.match(/^_[^_\s][^_\n]*_/)) return "emphasis";
+    if (stream.match(/^\\./)) return "escape";
+    stream.next();
+    return null;
+  },
+});
+
+export const typstHighlight = HighlightStyle.define([
+  { tag: t.heading1, fontWeight: "700", fontSize: "1.32em" },
+  { tag: t.heading2, fontWeight: "700", fontSize: "1.18em" },
+  { tag: t.heading3, fontWeight: "650", fontSize: "1.08em" },
+  { tag: t.heading4, fontWeight: "650" },
+  { tag: t.strong, fontWeight: "700" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: [t.link, t.tagName], color: "var(--accent)" },
+  { tag: t.url, color: "var(--fg-subtle)" },
+  { tag: [t.monospace, t.string], color: "var(--code-fg)" },
+  { tag: t.atom, color: "var(--code-fg)" },
+  { tag: [t.keyword, t.labelName, t.escape], color: "var(--fg-muted)" },
+  { tag: t.comment, color: "var(--fg-subtle)", fontStyle: "italic" },
+]);
+
+const highlightOf = (format: Format) => {
+  const lang = langOfFormat(format);
+  return lang === "latex" ? texHighlight : lang === "typst" ? typstHighlight : lang === "plain" ? null : mdHighlight;
+};
+
+/** What a document's format brings: its parser and what the editors know about it. */
+function language(format: Format): Extension[] {
+  const lang = langOfFormat(format);
+  const facets = [docLang.of(lang), docFormat.of(format)];
+  if (lang === "latex") return [facets, StreamLanguage.define(stex), texProjectField, texInfoField, openBlocks, texFolding];
+  if (lang === "typst") return [facets, typstStream, openBlocks, typstFolding];
+  if (lang === "plain") return [facets, openBlocks];
+  return [facets, markdown({ base: markdownLanguage }), openBlocks];
 }
 
 /** Images pasted or dropped into the editor are uploaded next to the document. */
@@ -154,9 +258,10 @@ function foldSummary(state: EditorState, range: { from: number; to: number }): s
     .split(/\n[ \t]*\n/)
     .map((b) => b.trim())
     .filter(Boolean);
-  const tex = state.facet(docLang) === "latex";
-  const tables = tex ? (text.match(/\\begin\s*\{(table|figure)\*?\}/g) ?? []).length : findTables(text).length;
-  const heads = blocks.filter((b) => (tex ? /^\\(sub)*section\*?\s*[[{]/ : /^#{1,6}\s/).test(b)).length;
+  const lang = state.facet(docLang);
+  const tex = lang === "latex";
+  const tables = tex ? (text.match(/\\begin\s*\{(table|figure)\*?\}/g) ?? []).length : lang === "typst" ? (text.match(/#(figure|table)\(/g) ?? []).length : findTables(text).length;
+  const heads = blocks.filter((b) => (tex ? /^\\(sub)*section\*?\s*[[{]/ : lang === "typst" ? /^=+\s/ : /^#{1,6}\s/).test(b)).length;
   const paras = Math.max(0, blocks.length - tables - heads);
   const { changes } = state.field(criticField).parsed;
   const inside = changes.filter((c) => c.start >= range.from && c.start < range.to);
@@ -189,13 +294,16 @@ const docFolding = codeFolding({
 /** Live preview or raw markup (the "Show markup" switch). */
 export const renderMode = new Compartment();
 export const livePreviewMode = () => livePreview();
-export const rawMode = (lang: Lang = "markdown") => [criticDecorations, syntaxHighlighting(lang === "latex" ? texHighlight : mdHighlight), mathTint];
+export const rawMode = (format: Format = "markdown") => {
+  const hl = highlightOf(format);
+  return [criticDecorations, hl ? syntaxHighlighting(hl) : [], mathTint];
+};
 
-export function documentExtensions(host: EditorHost, raw = false, lang: Lang = "markdown"): Extension[] {
+export function documentExtensions(host: EditorHost, raw = false, format: Format = "markdown"): Extension[] {
   return [
-    language(lang),
+    language(format),
     criticField,
-    renderMode.of(raw ? rawMode(lang) : livePreviewMode()),
+    renderMode.of(raw ? rawMode(format) : livePreviewMode()),
     history(),
     drawSelection(),
     clippedSelection,
@@ -221,9 +329,11 @@ export function documentExtensions(host: EditorHost, raw = false, lang: Lang = "
   ];
 }
 
-export function sourceExtensions(host: EditorHost, lang: Lang = "markdown"): Extension[] {
+export function sourceExtensions(host: EditorHost, format: Format = "markdown"): Extension[] {
+  const hl = highlightOf(format);
+  const lang = langOfFormat(format);
   return [
-    language(lang),
+    language(format),
     criticField,
     criticDecorations,
     changeGutter,
@@ -237,7 +347,7 @@ export function sourceExtensions(host: EditorHost, lang: Lang = "markdown"): Ext
       },
     }),
     codeFolding(),
-    syntaxHighlighting(lang === "latex" ? texHighlight : mdHighlight),
+    hl ? syntaxHighlighting(hl) : [],
     mathTint,
     drawSelection(),
     dropCursor(),
@@ -258,13 +368,13 @@ export function sourceExtensions(host: EditorHost, lang: Lang = "markdown"): Ext
     suggestingFilter(host),
     imageDrops(host),
     peekExtension(host),
-    EditorView.contentAttributes.of({ spellcheck: "false", "aria-label": lang === "latex" ? "LaTeX source" : "Markdown source" }),
+    EditorView.contentAttributes.of({ spellcheck: lang === "plain" ? "true" : "false", "aria-label": `${FORMAT_LABEL[format]} source` }),
   ];
 }
 
-export function previewExtensions(lang: Lang = "markdown", host?: PeekHost): Extension[] {
+export function previewExtensions(format: Format = "markdown", host?: PeekHost): Extension[] {
   return [
-    language(lang),
+    language(format),
     criticField,
     livePreview(),
     host ? peekExtension(host) : [],

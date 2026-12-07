@@ -32,6 +32,9 @@ export function EditorToolbar({
   lang?: Lang;
 }) {
   const tex = lang === "latex";
+  const typ = lang === "typst";
+  // plain text has no formatting: undo, comments and the document mode only
+  const plain = lang === "plain";
   const [pop, setPop] = useState<{ kind: "heading" | "color" | "table" | "more" | "comment" | "link"; rect: DOMRect } | null>(null);
   const [link, setLink] = useState("https://");
   const f = (name: FormatName) => controller.format(target(), name);
@@ -43,7 +46,8 @@ export function EditorToolbar({
     <div className="flex h-10 flex-none items-center gap-0.5 overflow-hidden border-b border-line bg-paper px-2" role="toolbar" aria-label="Formatting">
       <IconButton icon={I.undo} label="Undo" kbd={`${MOD}+Z`} small onClick={() => controller.undo()} disabled={ro} />
       <IconButton icon={I.redo} label="Redo" kbd={`${MOD}+Shift+Z`} small onClick={() => controller.redo()} disabled={ro} />
-      {sep}
+      {!plain && sep}
+      {!plain && (<>
       <button
         type="button"
         className="rl-btn is-sm gap-1 px-1.5 text-muted"
@@ -58,12 +62,12 @@ export function EditorToolbar({
       </button>
       <IconButton icon={I.bold} label="Bold" kbd={`${MOD}+B`} small onClick={() => f("bold")} disabled={ro} />
       <IconButton icon={I.italic} label="Italic" kbd={`${MOD}+I`} small onClick={() => f("italic")} disabled={ro} />
-      {!tex && <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => f("strike")} disabled={ro} />}
+      {!tex && !typ && <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => f("strike")} disabled={ro} />}
       <IconButton icon={I.palette} label="Text color" small onClick={open("color")} disabled={ro} />
       {sep}
       <IconButton icon={I.ul} label="Bulleted list" kbd={`${MOD}+Shift+8`} small onClick={() => f("ul")} disabled={ro} />
       <IconButton icon={I.ol} label="Numbered list" kbd={`${MOD}+Shift+7`} small onClick={() => f("ol")} disabled={ro} />
-      {!compact && !tex && <IconButton icon={I.tasks} label="Task list" small onClick={() => f("task")} disabled={ro} />}
+      {!compact && !tex && !typ && <IconButton icon={I.tasks} label="Task list" small onClick={() => f("task")} disabled={ro} />}
       <IconButton icon={I.quote} label="Quote" kbd={`${MOD}+Shift+9`} small onClick={() => f("quote")} disabled={ro} />
       {sep}
       <IconButton icon={I.code} label={tex ? "Typewriter (\\texttt)" : "Inline code"} kbd={`${MOD}+E`} small onClick={() => f("code")} disabled={ro} />
@@ -75,7 +79,7 @@ export function EditorToolbar({
           type="button"
           className="rl-btn is-sm px-1.5 font-mono text-[11px] text-muted"
           aria-label={tex ? "Equation" : "Math block"}
-          data-tip={tex ? "Numbered equation" : "Math block"}
+          data-tip={tex ? "Numbered equation" : typ ? "Display math" : "Math block"}
           aria-disabled={readOnly}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => f("mathblock")}
@@ -84,6 +88,7 @@ export function EditorToolbar({
         </button>
       )}
       <IconButton icon={I.table} label={tex ? "Insert a table float" : "Insert table"} small onClick={open("table")} disabled={ro} />
+      </>)}
       {sep}
       <IconButton icon={I.comment} label="Comment on the selection" kbd={`${MOD}+Alt+M`} small onClick={open("comment")} disabled={ro} />
       <div className="flex-1" />
@@ -106,8 +111,14 @@ export function EditorToolbar({
           anchor={pop.rect}
           onClose={() => setPop(null)}
           items={
-            tex
-              ? [
+            tex || typ
+              ? typ ? [
+                  { label: "Text", run: () => f("p"), kbd: `${MOD}+Alt+0` },
+                  { label: "Heading 1 (=)", icon: I.heading, run: () => f("h1"), kbd: `${MOD}+Alt+1` },
+                  { label: "Heading 2 (==)", icon: I.heading, run: () => f("h2"), kbd: `${MOD}+Alt+2` },
+                  { label: "Heading 3 (===)", icon: I.heading, run: () => f("h3"), kbd: `${MOD}+Alt+3` },
+                  { label: "Heading 4", icon: I.heading, run: () => f("h4") },
+                ] : [
                   { label: "Text", run: () => f("p"), kbd: `${MOD}+Alt+0` },
                   { label: "Section", icon: I.heading, run: () => f("h1"), kbd: `${MOD}+Alt+1` },
                   { label: "Subsection", icon: I.heading, run: () => f("h2"), kbd: `${MOD}+Alt+2` },
@@ -191,7 +202,7 @@ export function EditorToolbar({
             { label: "Expand all sections", icon: I.expand, run: () => controller.expandAll() },
             "-",
             { label: "Show markup", icon: I.code, on: showMarkup, run: () => onShowMarkup(!showMarkup) },
-            ...(tex ? [] : [{ label: "Format table at cursor", icon: I.table, kbd: `${MOD}+Alt+T`, run: () => controller.command("format-table", target()) }]),
+            ...(tex || typ || plain ? [] : [{ label: "Format table at cursor", icon: I.table, kbd: `${MOD}+Alt+T`, run: () => controller.command("format-table", target()) }]),
             "-",
             { label: "Find and replace", icon: I.search, kbd: `${MOD}+F`, run: () => openSearchPanel(target()) },
           ]}
