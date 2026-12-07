@@ -104,6 +104,9 @@ export const api = {
   texProject: (path: string) => call<TexProject>(`/api/tex/project?path=${q(path)}`),
   /** Compile the LaTeX project the file belongs to (422 when it cannot be built at all, such as no TeX installed). */
   compile: (path: string, mode: CompileMode) => call<CompileResult>(`/api/tex/compile?path=${q(path)}&mode=${mode}`, { method: "POST" }),
+  /** Where line `line` of the file's clean text lands in the last PDF built (null: nowhere). */
+  synctex: (path: string, line: number, mode: CompileMode = "clean") =>
+    call<{ at: { page: number; x: number; y: number } | null }>(`/api/tex/synctex?path=${q(path)}&line=${line}&mode=${mode}`).then((r) => r.at),
   pdfUrl: (path: string, mode: CompileMode, stamp: number) => `/api/tex/pdf?path=${q(path)}&mode=${mode}&t=${stamp}`,
   uploadAsset: (doc: string, name: string, data: Blob) =>
     call<{ ref: string }>(`/api/asset?doc=${q(doc)}&name=${q(name)}`, { method: "POST", body: data, headers: { "content-type": data.type || "application/octet-stream" } }),

@@ -1,20 +1,17 @@
 import { useMemo, useState } from "react";
-import { cleanText, compact, frontMatterRange, measure, readConfig, texToPlain, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
+import { cleanText, compact, frontMatterRange, langOf, readConfig, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
 import { copyHtml, richCopy } from "../lib/richcopy.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { EDITOR_FONTS, READING_FONTS, type Settings } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
-import { copyText, cx, fmt, MOD } from "../lib/util.ts";
+import { copyText, cx, MOD } from "../lib/util.ts";
 import { agentPrompt } from "./ReviewFeed.tsx";
 import { Dialog, Kbd, Segmented } from "./ui.tsx";
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[140px_1fr] items-start gap-4 py-3">
-      <div>
-        <div className="text-[12.5px] font-medium">{label}</div>
-        {hint && <div className="mt-0.5 text-[11px] leading-snug text-subtle">{hint}</div>}
-      </div>
+      <div className="pt-1 text-[12.5px] font-medium">{label}</div>
       <div className="min-w-0">{children}</div>
     </div>
   );
@@ -23,6 +20,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 function Slider({ value, min, max, step, onChange, format, label }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string; label: string }) {
   return (
     <div className="flex items-center gap-3">
+      <span className="w-[72px] flex-none text-[12px] text-muted">{label}</span>
       <input
         type="range"
         className="flex-1 accent-[var(--accent)]"
@@ -49,7 +47,7 @@ export function SettingsDialog({ settings, set, onClose }: { settings: Settings;
   return (
     <Dialog title="Settings" onClose={onClose} width={680}>
       <div className="divide-y divide-[var(--line)] px-5">
-        <Row label="Your name" hint="Signs your comments and suggestions, as @name.">
+        <Row label="Your name">
           <div className="flex items-center gap-2">
             <span className="text-muted">@</span>
             <input
@@ -74,7 +72,7 @@ export function SettingsDialog({ settings, set, onClose }: { settings: Settings;
             ]}
           />
         </Row>
-        <Row label="Reading font" hint="The Document view's typeface.">
+        <Row label="Reading font">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {READING_FONTS.map((f) => (
               <button
@@ -88,31 +86,28 @@ export function SettingsDialog({ settings, set, onClose }: { settings: Settings;
                 )}
               >
                 <div className="truncate text-[19px] leading-tight" style={{ fontFamily: f.family }}>
-                  Aa Rebuttal
+                  Aa Draft
                 </div>
-                <div className="mt-1 flex items-center justify-between text-[10.5px] text-muted">
-                  <span className="truncate">{f.label}</span>
-                  <span className="text-subtle">{f.kind}</span>
-                </div>
+                <div className="mt-1 truncate text-[10.5px] text-muted">{f.label}</div>
               </button>
             ))}
           </div>
         </Row>
         <Row label="Text">
           <div className="space-y-2">
-            <Slider label="Font size" value={settings.fontSize} min={14} max={24} step={0.5} onChange={(fontSize) => set({ fontSize })} format={(v) => `${v}px`} />
+            <Slider label="Size" value={settings.fontSize} min={14} max={24} step={0.5} onChange={(fontSize) => set({ fontSize })} format={(v) => `${v}px`} />
             <Slider label="Line height" value={settings.lineHeight} min={1.35} max={2.1} step={0.05} onChange={(lineHeight) => set({ lineHeight })} format={(v) => v.toFixed(2)} />
-            <Slider label="Text width" value={settings.measure} min={48} max={110} step={2} onChange={(measure) => set({ measure })} format={(v) => `${v}ch`} />
+            <Slider label="Width" value={settings.measure} min={48} max={110} step={2} onChange={(measure) => set({ measure })} format={(v) => `${v}ch`} />
             <div
               className="mt-2 rounded-lg border border-line bg-paper p-4"
               style={{ fontFamily: reading.family, fontSize: settings.fontSize * 0.85, lineHeight: settings.lineHeight }}
             >
-              We thank the reviewers for their <span className="rl-ref-del">careful and very detailed</span> <span className="rl-ref-ins">careful</span> reviews. Below we
-              summarize the new experiments and the concerns shared across reviewers.
+              The docs site now builds in <span className="rl-ref-del">about three minutes</span> <span className="rl-ref-ins">48 seconds</span> on a clean checkout.
+              This post explains what changed and what it cost.
             </div>
           </div>
         </Row>
-        <Row label="Markdown editor" hint="The source view's font.">
+        <Row label="Source font">
           <div className="flex items-center gap-2">
             <select
               className="rl-input max-w-[220px]"
@@ -149,7 +144,7 @@ const SHORTCUTS: [string, string[]][] = [
   ["Switch Editing / Suggesting", [MOD, "Shift", "E"]],
   ["Save now", [MOD, "S"]],
   ["Undo / redo", [MOD, "Z"]],
-  ["Document / Split / Markdown", ["Alt", "1–3"]],
+  ["Switch view", ["Alt", "1–3"]],
   ["Left panel", [MOD, "Shift", "B"]],
   ["Review panel", [MOD, "."]],
   ["Bold / italic / strikethrough", [MOD, "B / I / Shift+X"]],
@@ -172,6 +167,7 @@ const REVIEW_KEYS: [string, string][] = [
 
 export function HelpDialog({ path, me, onClose }: { path: string | null; me: string; onClose: () => void }) {
   const prompt = agentPrompt(path, me);
+  const shortcuts = path && langOf(path) === "latex" ? SHORTCUTS.map(([l, k]): [string, string[]] => (l === "Switch view" ? [l, ["Alt", "1–4"]] : [l, k])) : SHORTCUTS;
   const cheats: [string, React.ReactNode, string][] = [
     ["{++added++}", <span className="rl-ref-ins">added</span>, "Insertion"],
     ["{--deleted--}", <span className="rl-ref-del">deleted</span>, "Deletion"],
@@ -185,7 +181,7 @@ export function HelpDialog({ path, me, onClose }: { path: string | null; me: str
         <section>
           <div className="rl-label mb-2">Shortcuts</div>
           <div className="space-y-1.5">
-            {SHORTCUTS.map(([label, keys]) => (
+            {shortcuts.map(([label, keys]) => (
               <div key={label} className="flex items-center justify-between gap-3 text-[12.5px]">
                 <span className="text-muted">{label}</span>
                 <span className="flex flex-none gap-1">
@@ -219,13 +215,9 @@ export function HelpDialog({ path, me, onClose }: { path: string | null; me: str
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-            A comment written right after a change (spaces allowed) is attached to it; comments in a row form a thread. The file on disk is the only shared state:
-            the agent edits it, this page shows it live.
-          </p>
           <div className="rl-label mb-2 mt-5">Ask your agent</div>
           <div className="rl-card p-3">
-            <div className="font-mono text-[11.5px] leading-relaxed text-muted">{prompt}</div>
+            <div className="font-mono text-[11.5px] leading-relaxed text-muted [overflow-wrap:anywhere]">{prompt}</div>
             <button
               type="button"
               className="rl-btn is-sm is-outline mt-2.5"
@@ -265,7 +257,6 @@ function MarkdownExport({ text, name, onClose }: { text: string; name: string; o
     return mode === "off" ? clean : compact(clean, mode, cfg.eol);
   }, [text, mode, cfg.eol]);
   const post = useMemo(() => !!frontMatterRange(text) || /!\[[^\]]*\]\(/.test(text), [text]);
-  const m = measure(out, cfg.eol);
   const rich = async () => {
     setCopying(true);
     try {
@@ -291,10 +282,7 @@ function MarkdownExport({ text, name, onClose }: { text: string; name: string; o
       width={640}
       footer={
         <>
-          <span className="tnum mr-auto text-[12px] text-muted">
-            {fmt(m.chars)} characters · {fmt(m.words)} words{cfg.eol === "crlf" ? " · CRLF" : ""}
-          </span>
-          <button type="button" className="rl-btn is-outline" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, mode === "off" ? ".clean.md" : ".compact.md"), "text/markdown;charset=utf-8")}>
+          <button type="button" className="rl-btn is-outline mr-auto" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, mode === "off" ? ".clean.md" : ".compact.md"), "text/markdown;charset=utf-8")}>
             <Icon icon={I.down} />
             Download
           </button>
@@ -320,20 +308,18 @@ function MarkdownExport({ text, name, onClose }: { text: string; name: string; o
       }
     >
       <div className="p-5">
-        <div className="mb-3 flex items-center gap-3">
-          <span className="text-[12.5px] text-muted">Text</span>
+        <div className="mb-3">
           <Segmented<CompactMode>
             label="Export as"
             value={mode}
             onChange={setMode}
             options={[
-              { value: "off", label: "Clean" },
-              { value: "safe", label: "Compact (safe)" },
-              { value: "max", label: "Compact (max)" },
+              { value: "off", label: "Clean", tip: "Suggestions accepted, comments removed" },
+              { value: "safe", label: "Compact (safe)", tip: "Renders the same in fewer characters" },
+              { value: "max", label: "Compact (max)", tip: "Relies on CommonMark block rules: check the form's preview once" },
             ]}
           />
         </div>
-        <p className="mb-3 text-[11.5px] text-subtle">Every suggestion accepted, comments and the settings line removed.{mode === "max" ? " Max relies on CommonMark block rules: check the form's preview once." : ""}</p>
         <pre className="rl-scroll max-h-[46vh] whitespace-pre-wrap rounded-lg border border-line bg-paper p-3 font-mono text-[11.5px] leading-relaxed">{out}</pre>
       </div>
     </Dialog>
@@ -350,7 +336,6 @@ function TexExport({ text, name, onClose }: { text: string; name: string; onClos
     const body = range ? text.slice(0, range[0]) + text.slice(range[1]) : text;
     return mode === "clean" ? cleanText(body, "latex") : withChangesPackage(toChangesLatex(body));
   }, [text, mode]);
-  const words = useMemo(() => measure(texToPlain(mode === "clean" ? out : cleanText(text, "latex"))).words, [out, mode, text]);
   const root = /\\begin\s*\{document\}/.test(text);
   const eol = (s: string) => (cfg.eol === "crlf" ? s.replace(/\n/g, "\r\n") : s);
   return (
@@ -360,8 +345,7 @@ function TexExport({ text, name, onClose }: { text: string; name: string; onClos
       width={680}
       footer={
         <>
-          <span className="tnum mr-auto text-[12px] text-muted">{fmt(words)} words of text</span>
-          <button type="button" className="rl-btn is-outline" onClick={() => download(eol(out), name.replace(/(\.\w+)?$/, mode === "clean" ? ".clean.tex" : ".tracked.tex"), "text/x-tex;charset=utf-8")}>
+          <button type="button" className="rl-btn is-outline mr-auto" onClick={() => download(eol(out), name.replace(/(\.\w+)?$/, mode === "clean" ? ".clean.tex" : ".tracked.tex"), "text/x-tex;charset=utf-8")}>
             <Icon icon={I.down} />
             Download
           </button>
@@ -374,24 +358,17 @@ function TexExport({ text, name, onClose }: { text: string; name: string; onClos
     >
       <div className="p-5">
         <div className="mb-3 flex items-center gap-3">
-          <span className="text-[12.5px] text-muted">LaTeX</span>
           <Segmented<TexMode>
             label="Export as"
             value={mode}
             onChange={setMode}
             options={[
               { value: "clean", label: "Clean", tip: "Every suggestion accepted, comments removed" },
-              { value: "tracked", label: "Tracked changes", tip: "Suggestions as \\added, \\deleted and \\replaced of the changes package" },
+              { value: "tracked", label: "Tracked changes", tip: "Suggestions as \\added, \\deleted and \\replaced (changes package)" },
             ]}
           />
+          {mode === "tracked" && !root && <span className="text-[11.5px] text-warn">Load \usepackage{"{changes}"} in the root file</span>}
         </div>
-        <p className="mb-3 text-[11.5px] text-subtle">
-          {mode === "clean"
-            ? "Every suggestion accepted, comments and the settings line removed: the file as you would submit it."
-            : root
-              ? "Suggestions marked with the changes package (loaded before \\begin{document}), comments as \\comment. Edits that cross a table cell, an environment or math are written accepted. Compile with \\usepackage[final]{changes} to print the clean text."
-              : "Suggestions marked with the changes package, comments as \\comment. This file has no \\begin{document}: load \\usepackage{changes} in the root file's preamble."}
-        </p>
         <pre className="rl-scroll max-h-[46vh] whitespace-pre-wrap rounded-lg border border-line bg-paper p-3 font-mono text-[11.5px] leading-relaxed">{out}</pre>
       </div>
     </Dialog>

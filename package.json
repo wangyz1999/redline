@@ -2,7 +2,7 @@
   "name": "redline",
   "version": "0.1.0",
   "private": true,
-  "description": "Review an AI agent's suggested edits to a markdown file in the browser: CriticMarkup in the file, a live annotated view, accept/reject, character budgets.",
+  "description": "Review an AI agent's suggested edits to a markdown or LaTeX file in the browser: CriticMarkup in the file, a live preview, accept/reject, comment threads.",
   "type": "module",
   "bin": {
     "redline": "dist-node/cli/index.js"

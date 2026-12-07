@@ -99,9 +99,7 @@ function OutlinePane({
       </div>
       <div ref={listRef} className="rl-scroll min-h-0 flex-1 px-2 pb-4" role="navigation" aria-label="Outline">
         {!items.length && (
-          <Empty icon={I.outline} title="No headings yet">
-            Headings (<code>#</code>, <code>##</code>, …) appear here as you write them.
-          </Empty>
+          <Empty icon={I.outline} title="No headings yet" />
         )}
         {items.map((it, k) => {
           const isCurrent = current === it.line;
@@ -200,7 +198,7 @@ function FilesPane({ current, onOpen, focusTick }: { current: string | null; onO
           <input
             ref={inputRef}
             className="rl-input pl-7 pr-8"
-            placeholder="Open file… (absolute path)"
+            placeholder="Open file…"
             aria-label="Open a file by its absolute path"
             value={path}
             onChange={(e) => setPath(e.target.value)}
@@ -221,7 +219,7 @@ function FilesPane({ current, onOpen, focusTick }: { current: string | null; onO
         <IconButton icon={I.sync} label="Refresh" small onClick={load} />
       </div>
       <div className="rl-scroll min-h-0 flex-1 px-2 pb-4">
-        {files && !files.length && <Empty icon={I.file} title="No recent files">Files you open appear here, across sessions.</Empty>}
+        {files && !files.length && <Empty icon={I.file} title="No recent files" />}
         {files?.map((f) => {
           const active = current?.toLowerCase() === f.path.toLowerCase();
           return (
@@ -239,24 +237,26 @@ function FilesPane({ current, onOpen, focusTick }: { current: string | null; onO
                 aria-label={`Open ${f.name}${f.exists ? "" : " (missing)"}`}
                 disabled={!f.exists}
                 onClick={() => onOpen(f.path)}
-                data-tip={f.path}
+                data-tip={`${f.path} · opened ${relTime(f.openedAt)}`}
               />
               <Icon icon={f.exists ? I.doc : I.warn} className={cx("mt-[3px] flex-none text-[12px]", active ? "text-accent" : "text-subtle")} />
               <div className="pointer-events-none min-w-0 flex-1">
-                <div className={cx("truncate text-[12.5px] font-medium", !f.exists && "line-through")}>{f.name}</div>
-                <div className="truncate text-[11px] text-subtle">{f.dir}</div>
-                <div className="mt-1 flex items-center gap-1.5 whitespace-nowrap">
-                  {f.exists ? (
-                    <>
-                      {f.pending > 0 && <span className="rl-badge is-sug h-[16px] px-1.5 text-[10px]">{f.pending} sugg.</span>}
-                      {f.comments > 0 && <span className="rl-badge is-com h-[16px] px-1.5 text-[10px]">{f.comments} com.</span>}
-                      <span className="tnum text-[10.5px] text-subtle">{fmt(f.chars)} chars</span>
-                    </>
-                  ) : (
-                    <span className="text-[10.5px] text-subtle">Missing on disk</span>
+                <div className="flex items-center gap-1.5">
+                  <span className={cx("min-w-0 flex-1 truncate text-[12.5px] font-medium", !f.exists && "line-through")}>{f.name}</span>
+                  {f.exists && f.pending > 0 && (
+                    <span className="rl-badge is-sug h-[16px] flex-none px-1 text-[10px]">
+                      <Icon icon={I.pen} className="text-[8px]" />
+                      {f.pending}
+                    </span>
                   )}
-                  <span className="ml-auto text-[10.5px] text-subtle">{relTime(f.openedAt)}</span>
+                  {f.exists && f.comments > 0 && (
+                    <span className="rl-badge is-com h-[16px] flex-none px-1 text-[10px]">
+                      <Icon icon={I.comment} className="text-[8px]" />
+                      {f.comments}
+                    </span>
+                  )}
                 </div>
+                <div className="truncate text-[11px] text-subtle">{f.exists ? f.dir : "Missing on disk"}</div>
               </div>
               <button
                 type="button"
@@ -315,7 +315,7 @@ function HistoryPane({
   if (!path) return <Empty icon={I.history} title="No file open" />;
   return (
     <div className="rl-scroll min-h-0 flex-1 px-2 pb-4">
-      {entries && !entries.length && <Empty icon={I.history} title="No history yet">Each round of edits, by you or the agent, is kept here.</Empty>}
+      {entries && !entries.length && <Empty icon={I.history} title="No history yet" />}
       {groups.map((g) => (
         <div key={g.day} className="mb-2">
           <div className="rl-label px-2 pb-1 pt-2">{g.day}</div>
@@ -348,11 +348,6 @@ function HistoryPane({
                       <span className="flex items-baseline gap-2">
                         <span className="truncate text-[12.5px] font-medium">{label}</span>
                         <span className="ml-auto flex-none text-[10.5px] text-subtle">{clock(e.at)}</span>
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-2 text-[10.5px] text-subtle">
-                        <span className="tnum">{fmt(e.chars)} chars</span>
-                        {e.pending > 0 && <span className="tnum text-ins">{e.pending} open</span>}
-                        {e.comments > 0 && <span className="tnum text-note">{e.comments} com.</span>}
                       </span>
                     </span>
                   </button>

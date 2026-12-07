@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type HistoryEntry, type RecentFile } from "../lib/api.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { dismiss, useToasts } from "../lib/toast.ts";
-import { clock, cx, fmt, relTime } from "../lib/util.ts";
+import { clock, cx, fmt } from "../lib/util.ts";
 import { Logo } from "./TopBar.tsx";
 
 export function Banner({
@@ -149,9 +149,6 @@ export function Welcome({ onOpen, error }: { onOpen: (path: string) => void; err
       <div className="w-full max-w-[520px]">
         <Logo />
         <h1 className="mt-6 font-reading text-[30px] font-semibold leading-tight tracking-[-0.015em]">Review your agent's edits, one by one.</h1>
-        <p className="mt-3 font-reading text-[16px] leading-relaxed text-muted">
-          Open a markdown file. Your agent suggests edits by writing CriticMarkup into it; you accept, reject, comment and edit here, live.
-        </p>
         <form
           className="mt-7 flex gap-2"
           onSubmit={(e) => {
@@ -162,8 +159,8 @@ export function Welcome({ onOpen, error }: { onOpen: (path: string) => void; err
           <input
             className="rl-input h-9 text-[13px]"
             autoFocus
-            placeholder="Absolute path to a .md file"
-            aria-label="Absolute path to a markdown file"
+            placeholder="Path to a .md or .tex file"
+            aria-label="Absolute path to a markdown or LaTeX file"
             value={path}
             onChange={(e) => setPath(e.target.value)}
             spellCheck={false}
@@ -192,15 +189,11 @@ export function Welcome({ onOpen, error }: { onOpen: (path: string) => void; err
                   </span>
                   {f.pending > 0 && <span className="rl-badge is-sug">{f.pending}</span>}
                   {f.comments > 0 && <span className="rl-badge is-com">{f.comments}</span>}
-                  <span className="text-[11px] text-subtle">{relTime(f.openedAt)}</span>
                 </button>
               ))}
             </div>
           </div>
         )}
-        <p className="mt-8 text-[12px] text-subtle">
-          From a terminal: <code className="font-mono text-muted">redline path/to/file.md</code>
-        </p>
       </div>
     </div>
   );

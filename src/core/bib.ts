@@ -11,6 +11,18 @@ export interface BibEntry {
   authors: string[];
   year: string;
   title: string;
+  /** Full names, "First Last", as the entry gives them. */
+  names?: string[];
+  /** Journal, proceedings, publisher or school. */
+  venue?: string;
+  doi?: string;
+  url?: string;
+  /** The arXiv identifier, when the entry has one. */
+  arxiv?: string;
+  /** Offset of the entry's `@` in its file. */
+  at?: number;
+  /** The `.bib` file, for the bibliography of a project. */
+  file?: string;
 }
 
 /** Read the value of a field at `i`: `{..}`, `".."`, a number, or a string macro; joined with `#`. */
@@ -86,6 +98,17 @@ function lastName(name: string): string {
   return plain(words.slice(k).join(" "));
 }
 
+/** "Last, First" or "First Last" as "First Last". */
+function fullName(name: string): string {
+  const n = name.trim();
+  if (/^\{[^{}]*\}$/.test(n)) return plain(n);
+  if (n.includes(",")) {
+    const [last, ...rest] = n.split(",");
+    return plain(`${rest.join(" ").trim()} ${last}`);
+  }
+  return plain(n);
+}
+
 function splitNames(field: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -125,7 +148,23 @@ export function parseBib(src: string): Record<string, BibEntry> {
     }
     const people = fields.author ?? fields.editor ?? "";
     const year = (fields.year ?? fields.date ?? "").match(/\d{4}/)?.[0] ?? "";
-    out[key] = { key, type, authors: splitNames(people).map(lastName).filter(Boolean), year, title: plain(fields.title ?? "") };
+    const names = splitNames(people);
+    const entry: BibEntry = { key, type, authors: names.map(lastName).filter(Boolean), year, title: plain(fields.title ?? "") };
+    const full = names.map(fullName).filter((x) => x && x.toLowerCase() !== "others");
+    if (full.length) entry.names = full;
+    const venue = fields.journal ?? fields.journaltitle ?? fields.booktitle ?? fields.publisher ?? fields.school ?? fields.institution ?? fields.howpublished;
+    if (venue && plain(venue)) entry.venue = plain(venue);
+    const doi = fields.doi?.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+    if (doi) entry.doi = doi;
+    const url = fields.url?.trim();
+    if (url && /^https?:\/\//i.test(url)) entry.url = url;
+    const arxiv =
+      (/arxiv/i.test(fields.archiveprefix ?? fields.eprinttype ?? "") ? fields.eprint?.trim() : undefined) ??
+      /arxiv[:\s]*(\d{4}\.\d{4,5}(v\d+)?)/i.exec(`${fields.journal ?? ""} ${fields.volume ?? ""} ${fields.note ?? ""} ${url ?? ""}`)?.[1] ??
+      /arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})/i.exec(url ?? "")?.[1];
+    if (arxiv) entry.arxiv = arxiv.replace(/^arxiv:/i, "");
+    entry.at = m.index!;
+    out[key] = entry;
   }
   return out;
 }

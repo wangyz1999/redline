@@ -9,7 +9,7 @@ function redlineApi(): Plugin {
   return {
     name: "redline-api",
     configureServer(server) {
-      const initial = path.resolve(process.env.REDLINE_FILE ?? "example/rebuttal.md");
+      const initial = path.resolve(process.env.REDLINE_FILE ?? "example/demo.md");
       server.middlewares.use(createApi({ initial }));
     },
   };

@@ -41,6 +41,7 @@ import {
   faListOl,
   faListUl,
   faListCheck,
+  faLocationCrosshairs,
   faMoon,
   faPalette,
   faPaperPlane,
@@ -172,6 +173,7 @@ export const I = {
   comment: faComment,
   commentDots: faCommentDots,
   clock: faClock,
+  locate: faLocationCrosshairs,
 };
 
 export function Icon({ icon, className, title }: { icon: IconDefinition; className?: string; title?: string }) {

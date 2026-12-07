@@ -15,7 +15,8 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { docStats, langOf } from "../core/index.js";
 
-export const HOME = process.env.REDLINE_HOME ?? path.join(homedir(), ".redline");
+// absolute: tools run in the build folder (synctex) would read a relative path against it
+export const HOME = path.resolve(process.env.REDLINE_HOME ?? path.join(homedir(), ".redline"));
 const RECENT_MAX = 40;
 const HISTORY_MAX = 300;
 const COALESCE_MS = 5 * 60 * 1000;

@@ -1005,9 +1005,21 @@ const FLOAT_KIND: Record<string, "figure" | "table" | "algorithm"> = {
   "algorithm*": "algorithm",
 };
 
+export type LabelKind = "section" | "figure" | "table" | "algorithm" | "equation" | "item" | "other";
+
+/** What a `\label` numbers, the number `\ref` prints, and where the `\label` is. */
+export interface TexLabel {
+  num: string;
+  kind: LabelKind;
+  /** Offset of the `\label` command: in `file` when given, else in the text numbered. */
+  at: number;
+  /** The file it is in, for the labels of a whole project. */
+  file?: string;
+}
+
 export interface TexNumbers {
   /** Label key to the number `\ref` prints and what it numbers. */
-  labels: Record<string, { num: string; kind: "section" | "figure" | "table" | "algorithm" | "equation" | "item" | "other" }>;
+  labels: Record<string, TexLabel>;
   /** Section number by the heading's start offset (numbered headings only). */
   headings: Record<number, string>;
   /** Caption number by the `\caption` command's start offset. */
@@ -1087,7 +1099,7 @@ export function numberTex(src: string, scan: TexScan): TexNumbers {
 
   const counters = [0, 0, 0, 0, 0];
   let appendix = false;
-  let current = { num: "", kind: "section" as TexNumbers["labels"][string]["kind"] };
+  let current = { num: "", kind: "section" as LabelKind };
   const floatCount = { figure: 0, table: 0, algorithm: 0 };
   const floatNums = new Map<number, string>(); // env start -> number
   const subCount = new Map<number, number>(); // parent float start -> sub index
@@ -1194,7 +1206,7 @@ export function numberTex(src: string, scan: TexScan): TexNumbers {
     if (ev.t === "label") {
       const row = eqRows.find((r) => ev.at >= r.start && ev.at < r.end);
       if (row) {
-        out.labels[ev.key] = { num: row.num, kind: "equation" };
+        out.labels[ev.key] = { num: row.num, kind: "equation", at: ev.at };
         continue;
       }
       const float = envAt(ev.at, (e) => !!FLOAT_KIND[e.name]);
@@ -1202,11 +1214,11 @@ export function numberTex(src: string, scan: TexScan): TexNumbers {
         // a label before its caption: give it the float's number once known
         const num = floatNums.get(float.start);
         if (num) {
-          out.labels[ev.key] = { num, kind: FLOAT_KIND[float.name] };
+          out.labels[ev.key] = { num, kind: FLOAT_KIND[float.name], at: ev.at };
           continue;
         }
       }
-      out.labels[ev.key] = { ...current };
+      out.labels[ev.key] = { ...current, at: ev.at };
     }
   }
   return out;

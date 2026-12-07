@@ -183,15 +183,15 @@ describe("numberTex", () => {
   const scan = scanTex(PAPER, undefined, harvestMacros(PAPER));
   const nums = numberTex(PAPER, scan);
   it("numbers sections, the appendix with letters", () => {
-    expect(nums.labels["sec:intro"]).toEqual({ num: "1", kind: "section" });
-    expect(nums.labels["sec:method"]).toEqual({ num: "2", kind: "section" });
-    expect(nums.labels["sec:app"]).toEqual({ num: "A", kind: "section" });
+    expect(nums.labels["sec:intro"]).toMatchObject({ num: "1", kind: "section" });
+    expect(nums.labels["sec:method"]).toMatchObject({ num: "2", kind: "section" });
+    expect(nums.labels["sec:app"]).toMatchObject({ num: "A", kind: "section" });
   });
   it("numbers floats and equations", () => {
-    expect(nums.labels["fig:a"]).toEqual({ num: "1", kind: "figure" });
-    expect(nums.labels["eq:x"]).toEqual({ num: "1", kind: "equation" });
+    expect(nums.labels["fig:a"]).toMatchObject({ num: "1", kind: "figure" });
+    expect(nums.labels["eq:x"]).toMatchObject({ num: "1", kind: "equation" });
     // the second align row is \nonumber: the third row is (3)
-    expect(nums.labels["eq:e"]).toEqual({ num: "3", kind: "equation" });
+    expect(nums.labels["eq:e"]).toMatchObject({ num: "3", kind: "equation" });
   });
   it("gives subsections dotted numbers", () => {
     const setup = texHeadings(scan).find((h) => h.title.text === "Setup")!;

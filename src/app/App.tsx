@@ -7,6 +7,7 @@ import { DocOverlays } from "./components/DocOverlays.tsx";
 import { EditorToolbar } from "./components/EditorToolbar.tsx";
 import { LeftPanel } from "./components/LeftPanel.tsx";
 import { PdfPane } from "./components/PdfPane.tsx";
+import { PeekLayer } from "./components/Peek.tsx";
 import { feedItems, type CardContext, type FeedFilter } from "./components/ReviewFeed.tsx";
 import { RightPanel } from "./components/RightPanel.tsx";
 import { TopBar } from "./components/TopBar.tsx";
@@ -164,9 +165,16 @@ export function App() {
       }),
       controller.on("openBudget", () => showPanelRight("budget")),
       controller.on("openFile", ({ path }) => void openFile(path)),
+      // a go-to lands in the document itself, not a history version or a preview
+      controller.on("navigated", () => {
+        setVersion(null);
+        if (docModeRef.current !== "markup") set({ docMode: "markup" });
+      }),
     ];
     return () => offs.forEach((off) => off());
-  }, [showPanelRight, openFile]);
+  }, [showPanelRight, openFile, set]);
+  const docModeRef = useRef(settings.docMode);
+  docModeRef.current = settings.docMode;
 
   // ---- previews: Final / Original / a history version
   const previewText = useMemo(() => {
@@ -247,6 +255,11 @@ export function App() {
       if (mod && k === "s") {
         e.preventDefault();
         void controller.saveNow();
+        return;
+      }
+      // back from a go-to (the editors handle it first when they have the focus)
+      if (e.altKey && !mod && !e.shiftKey && e.key === "ArrowLeft" && !e.defaultPrevented && !inTextField()) {
+        if (controller.back()) e.preventDefault();
         return;
       }
       if (inTextField() || dialog || document.querySelector(".rl-pop")) return;
@@ -620,6 +633,7 @@ export function App() {
       {dialog === "export" && <ExportDialog text={doc.text} name={doc.name} path={doc.path} lang={lang} onClose={() => setDialog(null)} />}
       <Toasts />
       <TooltipLayer />
+      <PeekLayer />
     </div>
   );
 }

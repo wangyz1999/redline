@@ -17,8 +17,10 @@ import {
   harvestColors,
   harvestMacros,
   isTexRoot,
+  macroDefs,
   numberTex,
   parseBib,
+  refUses,
   scanTex,
   texBibFiles,
   texGraphicsPath,
@@ -28,7 +30,7 @@ import {
   withChangesPackage,
   type BibEntry,
   type MacroTable,
-  type TexNumbers,
+  type TexLabel,
 } from "../core/index.js";
 import { HOME } from "./store.js";
 
@@ -72,6 +74,12 @@ export async function findTexRoot(file: string): Promise<string | null> {
 
 // ---------------------------------------------------------------- project
 
+/** A place in one of the project's files. */
+export interface TexLoc {
+  file: string;
+  at: number;
+}
+
 export interface TexProject {
   root: string;
   rootDir: string;
@@ -79,29 +87,65 @@ export interface TexProject {
   files: string[];
   macros: MacroTable;
   colors: Record<string, string>;
-  labels: TexNumbers["labels"];
+  /** Every label, with the file it is in. */
+  labels: Record<string, TexLabel>;
   bib: Record<string, BibEntry>;
+  /** Where each macro is defined. */
+  macroDefs: Record<string, TexLoc>;
+  /** Where each label is referenced. */
+  uses: Record<string, TexLoc[]>;
   graphicspath: string[];
   program: string | null;
 }
 
-/** The root with every `\input` file put in place, as LaTeX reads it. */
-async function assemble(file: string, rootDir: string, files: string[], depth = 0): Promise<string> {
+/** A run of one file's text in the assembled project. */
+interface Piece {
+  file: string;
+  /** Where the run starts in its file. */
+  offset: number;
+  text: string;
+}
+
+/** The root with every `\input` file put in place, as LaTeX reads it, as runs of the files. */
+async function assemble(file: string, rootDir: string, files: string[], pieces: Piece[], depth = 0): Promise<void> {
   const text = await readText(file).catch(() => "");
   files.push(file);
-  if (depth > 8) return text;
+  if (depth > 8) {
+    pieces.push({ file, offset: 0, text });
+    return;
+  }
   const scan = scanTex(text);
-  let out = "";
   let last = 0;
   for (const c of scan.commands) {
     if (!(c.name === "input" || c.name === "include" || c.name === "subfile") || !c.args[0]) continue;
     const target = path.resolve(rootDir, withTex(c.args[0].text.trim()));
     if (files.some((f) => path.resolve(f) === target)) continue;
-    out += text.slice(last, c.start);
-    out += await assemble(target, rootDir, files, depth + 1);
+    pieces.push({ file, offset: last, text: text.slice(last, c.start) });
+    await assemble(target, rootDir, files, pieces, depth + 1);
     last = c.end;
   }
-  return out + text.slice(last);
+  pieces.push({ file, offset: last, text: text.slice(last) });
+}
+
+/** Map offsets in the assembled text back to their files. */
+function locator(pieces: Piece[]): (pos: number) => TexLoc {
+  const starts: number[] = [];
+  let n = 0;
+  for (const p of pieces) {
+    starts.push(n);
+    n += p.text.length;
+  }
+  return (pos) => {
+    let lo = 0;
+    let hi = pieces.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    const p = pieces[lo];
+    return { file: p.file, at: p.offset + Math.min(pos - starts[lo], p.text.length) };
+  };
 }
 
 const projectCache = new Map<string, { sig: string; project: TexProject }>();
@@ -117,13 +161,23 @@ export async function readProject(file: string): Promise<TexProject> {
   if (cached && cached.sig === (await signature(cached.project.files.concat(bibPaths(cached.project))))) return cached.project;
   const rootDir = path.dirname(root);
   const files: string[] = [];
-  const full = await assemble(root, rootDir, files);
+  const pieces: Piece[] = [];
+  await assemble(root, rootDir, files, pieces);
+  const full = pieces.map((p) => p.text).join("");
+  const locate = locator(pieces);
   const macros = harvestMacros(full);
   const scan = scanTex(full, undefined, macros);
-  const { labels } = numberTex(full, scan);
+  const labels: Record<string, TexLabel> = {};
+  for (const [key, l] of Object.entries(numberTex(full, scan).labels)) labels[key] = { ...l, ...locate(l.at) };
+  const uses: Record<string, TexLoc[]> = {};
+  for (const [key, list] of Object.entries(refUses(scan))) uses[key] = list.map(locate);
+  const defs: Record<string, TexLoc> = {};
+  for (const [name, at] of Object.entries(macroDefs(full))) defs[name] = locate(at);
   const bibFiles = texBibFiles(scan).map((b) => path.resolve(rootDir, b));
   const bib: Record<string, BibEntry> = {};
-  for (const b of bibFiles) Object.assign(bib, parseBib(await readText(b).catch(() => "")));
+  for (const b of bibFiles) {
+    for (const e of Object.values(parseBib(await readText(b).catch(() => "")))) bib[e.key] = { ...e, file: b };
+  }
   const project: TexProject = {
     root,
     rootDir,
@@ -132,6 +186,8 @@ export async function readProject(file: string): Promise<TexProject> {
     colors: harvestColors(full),
     labels,
     bib,
+    macroDefs: defs,
+    uses,
     graphicspath: texGraphicsPath(scan),
     program: texMagic(await readText(root).catch(() => "")).program ?? null,
   };
@@ -366,7 +422,7 @@ async function doCompile(file: string, mode: CompileMode): Promise<CompileResult
   let out = "";
   if (latexmk !== false) {
     const flag = engine === "xelatex" ? "-xelatex" : engine === "lualatex" ? "-lualatex" : "-pdf";
-    const r = await run("latexmk", [flag, "-interaction=nonstopmode", "-file-line-error", "-f", `${job}.tex`], build, limit);
+    const r = await run("latexmk", [flag, "-synctex=1", "-interaction=nonstopmode", "-file-line-error", "-f", `${job}.tex`], build, limit);
     if (r.missing) latexmk = false;
     else {
       latexmk = true;
@@ -375,7 +431,7 @@ async function doCompile(file: string, mode: CompileMode): Promise<CompileResult
     }
   }
   if (latexmk === false) {
-    const pass = () => run(engine, ["-interaction=nonstopmode", "-file-line-error", `${job}.tex`], build, limit / 4);
+    const pass = () => run(engine, ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", `${job}.tex`], build, limit / 4);
     const first = await pass();
     if (first.missing) throw new Error(`${engine} was not found: install a TeX distribution (TeX Live or MiKTeX) and put it on PATH`);
     out = first.out;
@@ -404,4 +460,22 @@ export async function builtPdf(file: string, mode: CompileMode = "clean"): Promi
   const root = (await findTexRoot(file)) ?? file;
   const pdf = path.join(buildDir(root) + (mode === "tracked" ? "-tracked" : ""), `${path.basename(root, path.extname(root))}.pdf`);
   return (await exists(pdf)) ? pdf : null;
+}
+
+/**
+ * Where line `line` of `file` (counted in its clean text, which the PDF is built from) lands in
+ * the last PDF built: the page and the point, in PDF points from the page's top left.
+ */
+export async function syncTexView(file: string, line: number, mode: CompileMode = "clean"): Promise<{ page: number; x: number; y: number } | null> {
+  const root = (await findTexRoot(file)) ?? file;
+  const build = buildDir(root) + (mode === "tracked" ? "-tracked" : "");
+  const pdf = path.join(build, `${path.basename(root, path.extname(root))}.pdf`);
+  if (!(await exists(pdf))) return null;
+  const input = path.join(build, path.relative(path.dirname(root), file));
+  const r = await run("synctex", ["view", "-i", `${Math.max(1, Math.round(line))}:0:${input}`, "-o", pdf], build, 15000);
+  if (r.missing) throw new Error("synctex was not found: it comes with TeX Live and MiKTeX");
+  const page = /^Page:(\d+)/m.exec(r.out);
+  if (!page) return null;
+  const num = (k: string) => Number(new RegExp(`^${k}:([\\d.-]+)`, "m").exec(r.out)?.[1] ?? 0);
+  return { page: Number(page[1]), x: num("x"), y: num("y") };
 }

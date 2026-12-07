@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { changeAmount, isSuggestion, type Change, type DocStats, type Parsed } from "../../core/index.ts";
+import { argKeys, changeAmount, CITE_CMDS, closestKeys, isSuggestion, REF_CMDS, scanTex, type Change, type DocStats, type Parsed } from "../../core/index.ts";
+import { texInfoField } from "../editor/texState.ts";
 import { authorOf, authorTone, commentContext, isFeedItem, isHumanAuthor, threadOf } from "../lib/changes.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { renderNote } from "../lib/inline.ts";
@@ -115,7 +116,6 @@ function NoteRow({
           <span className={cx("text-[12px] font-semibold", tone === "agent" ? "text-agent" : tone === "human" ? "text-human" : "text-muted")}>
             {author ? `@${author}` : "Anonymous"}
           </span>
-          {tone === "agent" && <span className="rounded bg-agent-bg px-1 text-[9.5px] font-semibold uppercase tracking-wide text-agent">agent</span>}
           {mine && !editing && (
             <span className="ml-auto flex opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100">
               <IconButton
@@ -223,6 +223,84 @@ function ReplyBox({ c, onDone, autoFocus }: { c: Change; onDone?: () => void; au
   );
 }
 
+/** The `\cite` and `\ref` keys a LaTeX suggestion adds (not those it only keeps). */
+function addedKeys(c: Change): { key: string; cite: boolean }[] {
+  if (c.kind !== "insert" && c.kind !== "replace") return [];
+  const keysOf = (text: string) => {
+    const out: { key: string; cite: boolean }[] = [];
+    for (const cmd of scanTex(text).commands) {
+      const cite = CITE_CMDS.test(cmd.name);
+      if (cite || REF_CMDS.test(cmd.name)) for (const k of argKeys(cmd)) out.push({ key: k.key, cite });
+    }
+    return out;
+  };
+  const kept = new Set(c.kind === "replace" ? keysOf(c.oldText).map((k) => k.key) : []);
+  const seen = new Set<string>();
+  return keysOf(c.newText).filter((k) => !kept.has(k.key) && !seen.has(k.key) && seen.add(k.key));
+}
+
+type KeyCheck = { key: string; ok: boolean; tip: string };
+
+function checkKeys(keys: { key: string; cite: boolean }[]): KeyCheck[] {
+  const info = controller.docView.state.field(texInfoField, false);
+  if (!info) return [];
+  const project = controller.texProject();
+  const bibKeys = Object.keys(info.bib);
+  // without the project a label may be in another file: only flag what can be known
+  const labelsKnown = !!project || info.selfContained;
+  const out: KeyCheck[] = [];
+  for (const { key, cite } of keys) {
+    if (cite) {
+      if (!bibKeys.length) continue;
+      const e = info.bib[key];
+      if (e) out.push({ key, ok: true, tip: [e.title, [e.authors.slice(0, 3).join(", ") + (e.authors.length > 3 ? " et al." : ""), e.year].filter(Boolean).join(", ")].filter(Boolean).join("\n") });
+      else {
+        const near = closestKeys(key, bibKeys);
+        out.push({ key, ok: false, tip: `Not in the bibliography${near.length ? `\nClosest: ${near.join(", ")}` : ""}` });
+      }
+    } else {
+      const l = info.labels[key];
+      if (l) out.push({ key, ok: true, tip: `${l.kind[0].toUpperCase()}${l.kind.slice(1)} ${l.num}` });
+      else if (labelsKnown) {
+        const near = closestKeys(key, Object.keys(info.labels));
+        out.push({ key, ok: false, tip: `No such label${near.length ? `\nClosest: ${near.join(", ")}` : ""}` });
+      }
+    }
+  }
+  return out;
+}
+
+/** The citations and references a suggestion adds, the missing ones flagged. */
+function KeyChecks({ keys }: { keys: { key: string; cite: boolean }[] }) {
+  const [checks, setChecks] = useState(() => checkKeys(keys));
+  useEffect(() => {
+    let last = JSON.stringify(checks);
+    const again = () => {
+      const next = checkKeys(keys);
+      const sig = JSON.stringify(next);
+      if (sig !== last) {
+        last = sig;
+        setChecks(next);
+      }
+    };
+    again();
+    // the bibliography and the project's labels arrive after the file
+    return controller.on("update", ({ view }) => view === controller.docView && again());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys]);
+  if (!checks.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1">
+      {checks.map((k) => (
+        <span key={k.key} className={cx("rl-keychip", !k.ok && "is-missing")} data-tip={k.tip}>
+          {!k.ok && <Icon icon={I.warn} className="text-[9px]" />}
+          {k.key}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export interface CardContext {
   src: string;
   me: string;
@@ -260,6 +338,7 @@ export const FeedCard = memo(function FeedCard({
   const sec = ctx.sectionOf(c);
   const limit = ctx.stats?.config.limit ?? null;
   const tone = sec && limit ? budgetTone(sec.counted, limit) : "none";
+  const keys = useMemo(() => (sug && controller.lang === "latex" ? addedKeys(c) : []), [c, sug]);
   return (
     <article
       id={`card-${c.id}`}
@@ -282,29 +361,20 @@ export const FeedCard = memo(function FeedCard({
             <span className="truncate">@{by}</span>
           </span>
         )}
-        <span className="ml-auto flex-none text-[11px] text-subtle">
-          {sec ? <span className="mr-1.5 hidden max-w-[120px] truncate align-bottom sm:inline-block">{sec.title}</span> : null}L{c.line}
+        <span className="ml-auto flex min-w-0 flex-none items-center gap-1.5 text-[11px] text-subtle" data-tip={`Line ${c.line}`}>
+          <span className="max-w-[120px] truncate">{sec ? sec.title : `L${c.line}`}</span>
+          {sug && limit && delta !== 0 ? (
+            <span
+              className={cx("tnum font-semibold", tone === "over" ? "text-err" : delta > 0 ? "text-del" : "text-ins")}
+              data-tip={`${signed(delta)} ${unitName.toLowerCase()}${sec ? ` · ${sec.title} ${fmt(sec.counted)} / ${fmt(limit)}` : ""}`}
+            >
+              {signed(delta)}
+            </span>
+          ) : null}
         </span>
       </header>
       <Reference c={c} src={ctx.src} />
-      {sug && (
-        <div className="mt-2 flex items-center gap-2 text-[11px]">
-          <span
-            className={cx("tnum rounded px-1.5 py-[1px] font-semibold", delta > 0 ? "bg-ins-bg text-ins" : delta < 0 ? "bg-del-bg text-del" : "bg-hover text-muted")}
-            data-tip={`${unitName} this change adds when accepted`}
-          >
-            {signed(delta)}
-          </span>
-          {sec && limit ? (
-            <span
-              className="tnum truncate text-subtle"
-              data-tip={`${sec.title}: ${unitName.toLowerCase()} without → with this change (other suggestions accepted)`}
-            >
-              {fmt(sec.counted - delta)} → <b className={cx("font-semibold", tone === "over" ? "text-err" : tone === "warn" ? "text-warn" : "text-fg")}>{fmt(sec.counted)}</b> / {fmt(limit)}
-            </span>
-          ) : null}
-        </div>
-      )}
+      {keys.length > 0 && <KeyChecks keys={keys} />}
       {thread.length > 0 && (
         <div className="mt-3 border-t border-line pt-2.5">
           {thread.map(({ note, index }, i) => (
@@ -441,33 +511,33 @@ export function ReviewFeed({
     </button>
   );
 
+  const authorSelect = authors.length > 0 && (
+    <select
+      className="h-[24px] max-w-[110px] rounded-full border border-line bg-transparent px-2 text-[11.5px] text-muted outline-none hover:border-line-strong"
+      aria-label="Filter by author"
+      value={author ?? ""}
+      onChange={(e) => setAuthor(e.target.value || null)}
+    >
+      <option value="">Anyone</option>
+      {authors.map((a) => (
+        <option key={a} value={a}>
+          @{a}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-none flex-wrap items-center gap-1.5 px-3 pb-2 pt-1">
         {chip("all", "All", all.length)}
         {chip("suggestions", "Suggestions", nSug)}
         {chip("comments", "Comments", nCom)}
-        {authors.length > 0 && (
-          <select
-            className="h-[24px] max-w-[110px] rounded-full border border-line bg-transparent px-2 text-[11.5px] text-muted outline-none hover:border-line-strong"
-            aria-label="Filter by author"
-            value={author ?? ""}
-            onChange={(e) => setAuthor(e.target.value || null)}
-          >
-            <option value="">Anyone</option>
-            {authors.map((a) => (
-              <option key={a} value={a}>
-                @{a}
-              </option>
-            ))}
-          </select>
-        )}
+        {nSug === 0 && authorSelect}
       </div>
       {nSug > 0 && (
         <div className="flex flex-none items-center gap-1.5 border-b border-line px-3 pb-2.5">
-          <span className="rl-label flex-1">
-            {nSug} open {nSug === 1 ? "suggestion" : "suggestions"}
-          </span>
+          <span className="flex-1">{authorSelect}</span>
           <button type="button" className="rl-btn is-sm is-accept" onClick={() => setConfirm("accept")}>
             <Icon icon={I.checkAll} />
             Accept all
@@ -495,12 +565,10 @@ export function ReviewFeed({
         {!items.length && all.length > 0 && <Empty icon={I.filter} title="Nothing matches this filter" />}
         {!all.length && (
           <div>
-            <Empty icon={I.magic} title="No open suggestions or comments">
-              Ask your agent for suggestions. Select text in the document to leave it a comment.
-            </Empty>
+            <Empty icon={I.magic} title="No open suggestions or comments" />
             <div className="rl-card mx-1 p-3">
               <div className="rl-label mb-1.5">Prompt for your agent</div>
-              <div className="font-mono text-[11.5px] leading-relaxed text-muted">{agentPrompt(path, ctx.me)}</div>
+              <div className="font-mono text-[11.5px] leading-relaxed text-muted [overflow-wrap:anywhere]">{agentPrompt(path, ctx.me)}</div>
               <button
                 type="button"
                 className="rl-btn is-sm is-outline mt-2.5"
@@ -518,8 +586,7 @@ export function ReviewFeed({
           title={confirm === "accept" ? "Accept all suggestions?" : "Reject all suggestions?"}
           body={
             <>
-              {confirm === "accept" ? "Every open suggestion is applied to the text." : "Every open suggestion is dropped and the original text kept."} Comments stay.
-              You can undo with <b>Ctrl+Z</b>, and History keeps the version before.
+              Comments stay. Undo with <b>Ctrl+Z</b>.
             </>
           }
           confirm={confirm === "accept" ? `Accept ${nSug}` : `Reject ${nSug}`}

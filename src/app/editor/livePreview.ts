@@ -295,7 +295,7 @@ function frontMatterStep(ctx: LPContext): [number, number] | null {
       .map((m) => `<span class="cm-lp-fm-row"><span class="cm-lp-fm-k">${esc(m[1])}</span>${esc(m[2].replace(/^["']|["']$/g, ""))}</span>`)
       .join("");
     const html = `<span class="cm-lp-pre-k">Front matter</span>${rows}`;
-    const widget = new BlockWidget("frontmatter", html, "cm-lp-frontmatter", "Front matter: the post's metadata (click to show)", (view) =>
+    const widget = new BlockWidget("frontmatter", html, "cm-lp-frontmatter", "Show front matter", (view) =>
       view.dispatch({ effects: toggleTexBlock.of("frontmatter") }),
     );
     ctx.replaceWith(0, to, Decoration.replace({ widget, block: true }));
@@ -507,7 +507,7 @@ function markdown(ctx: LPContext) {
           // `[W1]` with no URL and no reference label is plain text, not a link
           if (!url && !n.node.getChild("LinkLabel")) return undefined;
           if (marks.length >= 2 && marks[1].from > marks[0].to) {
-            addMark(marks[0].to, marks[1].from, Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": href, title: `${href} (Ctrl+click to open)` } }));
+            addMark(marks[0].to, marks[1].from, Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": href } }));
             if (!touches(n.from, n.to)) {
               hideMd(marks[0].from, marks[0].to);
               hideMd(marks[1].from, n.to);

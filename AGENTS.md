@@ -10,13 +10,13 @@ follow when they *use* redline (printed by `redline rules`).
 
 | Path | What |
 |---|---|
-| `src/core/` | Pure TypeScript shared by the page, the CLI and the tests: `critic.ts` (parse, accept/reject, comments), `suggest.ts` (suggesting mode), `count.ts` (budgets and the `<!-- redline: -->` / `% redline:` settings), `render.ts` (sentinels for annotated rendering), `diff.ts` (word diff to CriticMarkup), `table.ts`, `locate.ts`, `legacy.ts`; for LaTeX `lang.ts` (language by extension), `tex.ts` (scanner, macros, numbering), `texrender.ts` (print tree, plain text), `bib.ts` (BibTeX, citation labels), `texexport.ts` (`changes` package export). No DOM, no Node APIs. |
+| `src/core/` | Pure TypeScript shared by the page, the CLI and the tests: `critic.ts` (parse, accept/reject, comments), `suggest.ts` (suggesting mode), `count.ts` (budgets and the `<!-- redline: -->` / `% redline:` settings), `render.ts` (sentinels for annotated rendering), `diff.ts` (word diff to CriticMarkup), `table.ts`, `locate.ts`, `legacy.ts`; for LaTeX `lang.ts` (language by extension), `tex.ts` (scanner, macros, numbering), `texrender.ts` (print tree, plain text), `bib.ts` (BibTeX, citation labels), `texnav.ts` (what a label points at, where it is used, macro definitions, close keys), `texexport.ts` (`changes` package export). No DOM, no Node APIs. |
 | `src/server/` | `api.ts` (HTTP API, live updates over SSE, localhost only), `store.ts` (recent files and history under `~/.redline`), `serve.ts` (standalone server), `tex.ts` (LaTeX project: root, macros, labels, bibliography, assets, latexmk builds in `~/.redline/build`). |
 | `src/cli/` | The `redline` command. |
 | `src/app/` | The React page (Vite, Tailwind v4, CodeMirror 6, markdown-it, KaTeX, Font Awesome). |
 | `agent/` | `RULES.md` and the Claude Code skill `SKILL.md`. |
 | `test/` | Vitest, pure logic. |
-| `example/rebuttal.md` | Demo document with every kind of markup. Keep it unmodified. |
+| `example/demo.md` | Demo document with every kind of markup (a short blog post). Keep it unmodified. |
 
 ## Rules
 
@@ -27,6 +27,7 @@ follow when they *use* redline (printed by `redline rules`).
 - The `.tex` file is the source of truth: the LaTeX preview only decorates it, it never converts.
 - Text crosses the API with LF; the server restores a file's CRLF and BOM on write.
 - Do not add network dependencies at runtime: fonts, icons and math render offline.
+- Keep the UI compact and clean: no helper sentences, explanations or secondary stats in panels, cards or dialogs. A label names a control; anything more goes in a tooltip (`data-tip`).
 - Before committing: `npm test`, `npm run typecheck`, `npm run build` all clean.
 - Conventional Commits; stage explicit paths; never commit `.redline-dev/`, `dist/`, `dist-node/`, `screenshots/`.
 

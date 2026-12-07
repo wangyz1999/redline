@@ -40,10 +40,12 @@ import { I, svg } from "../lib/icons.tsx";
 import { changeGutter, criticDecorations, criticField, mathTint } from "./critic.ts";
 import { docLang } from "./langFacet.ts";
 import { livePreview } from "./livePreview.ts";
+import { peekExtension, type PeekHost } from "./peek.ts";
+import { clippedSelection } from "./selection.ts";
 import { texInfoField, texOpenField, texProjectField } from "./texState.ts";
 import { deleteAcrossMarkup, protectMarkup, suggestingFilter, type SuggestHost } from "./suggesting.ts";
 
-export interface EditorHost extends SuggestHost {
+export interface EditorHost extends SuggestHost, PeekHost {
   /** Formatting and page commands bound to keys. */
   command(name: string, view: EditorView): boolean;
   undo(): boolean;
@@ -195,6 +197,7 @@ export function documentExtensions(host: EditorHost, raw = false, lang: Lang = "
     renderMode.of(raw ? rawMode(lang) : livePreviewMode()),
     history(),
     drawSelection(),
+    clippedSelection,
     dropCursor(),
     EditorView.lineWrapping,
     docFolding,
@@ -210,6 +213,7 @@ export function documentExtensions(host: EditorHost, raw = false, lang: Lang = "
     protectMarkup(host),
     suggestingFilter(host),
     imageDrops(host),
+    peekExtension(host),
     placeholder("Start writing…"),
     EditorView.scrollMargins.of(() => ({ top: 48, bottom: 96 })),
     EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Document", autocorrect: "on" }),
@@ -252,15 +256,17 @@ export function sourceExtensions(host: EditorHost, lang: Lang = "markdown"): Ext
     ]),
     suggestingFilter(host),
     imageDrops(host),
+    peekExtension(host),
     EditorView.contentAttributes.of({ spellcheck: "false", "aria-label": lang === "latex" ? "LaTeX source" : "Markdown source" }),
   ];
 }
 
-export function previewExtensions(lang: Lang = "markdown"): Extension[] {
+export function previewExtensions(lang: Lang = "markdown", host?: PeekHost): Extension[] {
   return [
     language(lang),
     criticField,
     livePreview(),
+    host ? peekExtension(host) : [],
     EditorView.lineWrapping,
     docFolding,
     EditorState.readOnly.of(true),

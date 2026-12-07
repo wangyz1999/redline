@@ -26,9 +26,8 @@ import {
 } from "../../core/index.ts";
 import { tabularHtml, texHtml, type TexHtmlContext } from "../lib/texhtml.ts";
 import { fmt } from "../lib/util.ts";
-import { widgetHost } from "./host.ts";
 import type { LPContext } from "./livePreview.ts";
-import { STYLE_CLASS, texInfoField, texOpenField, texProjectField, toggleTexBlock, type TexInfo } from "./texState.ts";
+import { STYLE_CLASS, texInfoField, texOpenField, toggleTexBlock, type TexInfo } from "./texState.ts";
 import { BlockWidget, BulletWidget, ChipTextWidget, FoldWidget, ImageWidget, LabelWidget, MathWidget, SettingsWidget, TextWidget } from "./widgets.ts";
 
 const FLOAT_LABEL: Record<string, string> = {
@@ -60,7 +59,7 @@ const LABEL_LINE = /^\s*(\\label\s*\{[^}]*\}\s*)+(%.*)?$/;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const open = (key: string) => (view: EditorView) => view.dispatch({ effects: toggleTexBlock.of(key) });
 
-function htmlContext(info: TexInfo): TexHtmlContext {
+export function htmlContext(info: TexInfo): TexHtmlContext {
   return { macros: info.macros, colors: info.colors, katexMacros: info.katexMacros, macrosKey: info.macrosKey, labels: info.labels, bib: info.bib };
 }
 
@@ -95,18 +94,10 @@ export function texBlocks(ctx: LPContext) {
   // the preamble, up to and with \begin{document}
   if (scan.docBegin !== null) {
     const b = doc.lineAt(scan.docBegin).to;
-    const cls = scan.commands.find((c) => c.name === "documentclass")?.args[1]?.text.trim() ?? "";
-    const packages = scan.commands
-      .filter((c) => c.name === "usepackage" && c.start < scan.docBegin!)
-      .reduce((n, c) => n + (c.args[1]?.text.split(",").filter((s) => s.trim()).length ?? 0), 0);
-    const macros = Object.keys(info.macros).length;
     const title = scan.commands.find((c) => c.name === "title" && c.start < scan.docBegin! && c.args[1]);
-    const meta = [cls && `${esc(cls)}`, packages && `${packages} package${packages === 1 ? "" : "s"}`, macros && `${macros} macro${macros === 1 ? "" : "s"}`]
-      .filter(Boolean)
-      .join(" · ");
     const titleHtml = title ? `<div class="cm-lp-pre-title">${texHtml(title.args[1]!.text, htmlContext(info))}</div>` : "";
-    const html = `${titleHtml}<div class="cm-lp-pre-meta"><span class="cm-lp-pre-k">Preamble</span>${meta ? `<span>${meta}</span>` : ""}<span class="cm-lp-pre-open">Show</span></div>`;
-    if (!block("preamble", 0, b, html, "cm-lp-preamble", "The preamble: document class, packages and macros (click to show)")) {
+    const html = `${titleHtml}<div class="cm-lp-pre-meta"><span class="cm-lp-pre-k">Preamble</span></div>`;
+    if (!block("preamble", 0, b, html, "cm-lp-preamble", "Show the preamble")) {
       ctx.linesOf(0, b, "cm-lp-texsrc-line");
       ctx.code.add(0, b);
       if (opened.has("preamble")) closeLabel("preamble", b, "Hide preamble");
@@ -137,8 +128,8 @@ export function texBlocks(ctx: LPContext) {
       const b = run[run.length - 1].end;
       const first = src.slice(run[0].start, run[0].end).replace(/^%+\s*/, "").slice(0, 80);
       const key = `comments:${k}`;
-      const html = `<span class="cm-lp-pre-k">% ${run.length} commented lines</span><span class="cm-lp-cm-first">${esc(first)}</span>`;
-      if (!block(key, a, b, html, "cm-lp-commentrun", "Commented out: LaTeX ignores these lines (click to show)") && opened.has(key)) closeLabel(key, b, "Hide");
+      const html = `<span class="cm-lp-pre-k">% ${run.length} lines</span><span class="cm-lp-cm-first">${esc(first)}</span>`;
+      if (!block(key, a, b, html, "cm-lp-commentrun", "Commented out (click to show)") && opened.has(key)) closeLabel(key, b, "Hide");
     }
     run = [];
     k++;
@@ -176,7 +167,7 @@ export function texBlocks(ctx: LPContext) {
 // ---------------------------------------------------------------- step 2: inline
 
 /** KaTeX source for a math environment: alignment environments become their inline forms. */
-function katexSource(env: string | null, tex: string): string {
+export function katexSource(env: string | null, tex: string): string {
   let body = tex.replace(/\\label\s*\{[^}]*\}/g, "").replace(/\\(nonumber|notag)\b/g, "");
   const base = env?.replace(/\*$/, "") ?? "";
   if (base === "align" || base === "flalign" || base === "eqnarray") {
@@ -199,7 +190,7 @@ function widthOf(opts: string | undefined): number | null {
   return null;
 }
 
-function resolveInput(file: string, info: { root: string | null; doc: string | null }): string | null {
+export function resolveInput(file: string, info: { root: string | null; doc: string | null }): string | null {
   const base = info.root ?? info.doc;
   if (!base) return null;
   const sep = base.includes("\\") ? "\\" : "/";
@@ -220,8 +211,6 @@ export function texInline(ctx: LPContext) {
   const info = state.field(texInfoField, false);
   if (!info) return;
   const scan = info.scan;
-  const project = state.field(texProjectField, false) ?? null;
-  const docPath = widgetHost.docPath();
   const isFolded = ctx.isFolded;
   const { parsed } = ctx;
   const crosses = (a: number, b: number) => parsed.changes.some((ch) => ch.start < b && ch.end > a);
@@ -351,7 +340,7 @@ export function texInline(ctx: LPContext) {
       inner("cm-lp-abstract");
       quietEnd();
     } else if (FLOAT_LABEL[env.name]) {
-      label(`${FLOAT_LABEL[env.name]}${env.name.endsWith("*") ? " · full width" : ""}`, "cm-lp-floatlabel");
+      label("", "");
       linesOf(env.start, Math.min(env.end, doc.length), (_l, first, last) => `cm-lp-float${first ? " cm-lp-float-first" : ""}${last ? " cm-lp-float-last" : ""}`);
       quietEnd();
     } else if (LIST_ENVS.has(env.name)) {
@@ -410,6 +399,14 @@ export function texInline(ctx: LPContext) {
     }
     return true;
   };
+  /** A command that prints nothing here: hidden, its source dimmed on the cursor's line; a line of only such commands is a thin row. */
+  const hideQuiet = (c: TexCmd, onlyLine: RegExp) => {
+    if (delims.hits(c.start, c.end)) return;
+    const line = doc.lineAt(c.start);
+    if (onlyLine.test(line.text) && !crosses(line.from, line.to)) addLine(line.from, "cm-lp-quietline");
+    if (onLines(line.from, line.to)) addMark(c.start, c.end, ctx.mark("cm-lp-texlayout"));
+    else hideMd(c.start, c.end);
+  };
   const chip = (c: TexCmd, text: string, cls: string, title: string, onClick?: (view: EditorView) => void) => {
     if (delims.hits(c.start, c.end)) return;
     if (touches(c.start, c.end)) addMark(c.start, c.end, ctx.mark("cm-lp-texsrc"));
@@ -465,8 +462,7 @@ export function texInline(ctx: LPContext) {
       const keys = arg.text.split(",").map((s) => s.trim()).filter(Boolean);
       const hasBib = Object.keys(info.bib).length > 0;
       const { text, missing } = hasBib ? citeLabel(name, keys, info.bib) : { text: `[${keys.join(", ")}]`, missing: [] as string[] };
-      const titles = keys.map((k) => (info.bib[k] ? `${k}: ${info.bib[k].title}` : `${k}${hasBib ? " (not in the bibliography)" : ""}`)).join("\n");
-      chip(c, name === "nocite" ? "nocite" : text, `cm-lp-cite${missing.length ? " is-missing" : ""}`, titles);
+      chip(c, name === "nocite" ? "nocite" : text, `cm-lp-cite${missing.length ? " is-missing" : ""}`, "");
       continue;
     }
 
@@ -480,18 +476,14 @@ export function texInline(ctx: LPContext) {
       else if (l && (name === "autoref" || name === "cref" || name === "Cref" || name === "vref")) text = `${KIND_WORD[l.kind] ?? ""} ${l.num}`.trim();
       else if (name === "pageref" || name === "cpageref") text = "p.";
       else if (name === "nameref") text = key;
-      chip(c, text, `cm-lp-ref${l ? "" : " is-missing"}`, l ? `${key} (${l.kind} ${l.num})` : `${key}: no such label${project ? "" : " in this file"}`);
+      chip(c, text, `cm-lp-ref${l ? "" : " is-missing"}`, "");
       continue;
     }
 
     switch (name) {
-      case "label": {
-        const key = c.args[0]?.text.trim() ?? "";
-        chip(c, "#", "cm-lp-labeltag", `Label: ${key}${info.labels[key] ? ` (${info.labels[key].num})` : ""}`);
-        const line = doc.lineAt(c.start);
-        if (LABEL_LINE.test(line.text)) addLine(line.from, "cm-lp-labelline");
+      case "label":
+        hideQuiet(c, LABEL_LINE);
         continue;
-      }
       case "footnote":
       case "footnotetext": {
         const arg = c.args[1];
@@ -510,7 +502,7 @@ export function texInline(ctx: LPContext) {
         const url = c.args[0];
         const text = c.args[1];
         if (!url || !text) continue;
-        out.push(Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": url.text, title: `${url.text} (Ctrl+click to open)` } }).range(text.start, Math.max(text.start, text.end)));
+        out.push(Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": url.text } }).range(text.start, Math.max(text.start, text.end)));
         if (!touched && !delims.hits(c.start, text.start)) {
           hideMd(c.start, text.start);
           hideMd(text.end, text.close);
@@ -521,7 +513,7 @@ export function texInline(ctx: LPContext) {
       case "nolinkurl": {
         const url = c.args[0];
         if (!url) continue;
-        out.push(Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": url.text, title: `${url.text} (Ctrl+click to open)` } }).range(url.start, Math.max(url.start, url.end)));
+        out.push(Decoration.mark({ class: "cm-lp-link", attributes: { "data-href": url.text } }).range(url.start, Math.max(url.start, url.end)));
         around(c, url, touched);
         continue;
       }
@@ -559,8 +551,7 @@ export function texInline(ctx: LPContext) {
       case "subfile": {
         const file = c.args[0]?.text.trim();
         if (!file) continue;
-        const target = resolveInput(file, { root: project?.root ?? null, doc: docPath });
-        chip(c, `↳ ${file}`, "cm-lp-inputchip", target ? `${target}\nCtrl+click to open it here` : file, target ? () => widgetHost.openFile(target) : undefined);
+        chip(c, `↳ ${file}`, "cm-lp-inputchip", "");
         continue;
       }
       case "item": {
@@ -592,11 +583,10 @@ export function texInline(ctx: LPContext) {
         replaceWith(c.start, end, Decoration.replace({ widget }));
         continue;
       }
-      case "maketitle": {
-        const title = scan.commands.find((x) => x.name === "title" && x.args[1]);
-        chip(c, `Title: ${title ? texTitle(title.args[1]!.text, info.macros) : "\\maketitle"}`, "cm-lp-maketitle", "\\maketitle prints the title, authors and date here");
+      case "maketitle":
+        // the title shows on the preamble card
+        hideQuiet(c, /^\s*\\maketitle\s*(%.*)?$/);
         continue;
-      }
       case "appendix":
         chip(c, "Appendix", "cm-lp-appendixchip", "\\appendix: sections after this are lettered A, B, …");
         continue;
@@ -636,7 +626,7 @@ export function texInline(ctx: LPContext) {
         continue;
       }
       if (view.kind === "text") {
-        if (view.text) replaceWith(c.start, end, Decoration.replace({ widget: new TextWidget(view.text, `cm-lp-macro ${view.cls}`, `\\${name}`) }));
+        if (view.text) replaceWith(c.start, end, Decoration.replace({ widget: new TextWidget(view.text, `cm-lp-macro ${view.cls}`) }));
         else hideMd(c.start, end);
       } else if (view.kind === "math") {
         replaceWith(c.start, end, Decoration.replace({ widget: new MathWidget(view.tex, false, false, info.katexMacros, info.macrosKey) }));

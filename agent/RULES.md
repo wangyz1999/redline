@@ -53,7 +53,7 @@ The person leaves feedback as comments on the text:
 A file can set a character limit and how to count, in a comment near the top:
 `<!-- redline: limit=5000 eol=crlf sections=h1 -->`. With `sections=h1`, every `# ` heading
 starts a field counted on its own, heading excluded; `eol=crlf` counts each line break as
-two characters, as OpenReview does. Counts are of the clean text (all suggestions accepted).
+two characters, as many web forms do. Counts are of the clean text (all suggestions accepted).
 
 Check before and after you suggest: `redline count FILE`. When trimming to a limit, show the
 saving in the comment: `{>>@claude: -38 chars<<}`.

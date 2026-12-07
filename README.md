@@ -7,12 +7,12 @@ You ask your agent (Claude Code, Codex, ...) to suggest edits. It writes them in
 **CriticMarkup**. redline shows the file live in the browser, rendered, with every suggestion
 marked: deletions struck in red, insertions in green. You accept or reject each one, select
 text and comment on it, and the agent reads your comments and replies in the file on its next
-turn. Character budgets per section are counted as you go, which is what a paper rebuttal or
-any form with a limit needs.
+turn. It works for notes, docs, blog posts and LaTeX papers alike; when a piece has a length
+limit, words or characters per section are counted as you go.
 
 ```
-{~~careful and very detailed~>careful~~}{>>@claude: -18 chars<<}
-{==deciding what to retrieve per user==}{>>@human: Too vague.<<}{>>@claude: Named both axes below.<<}
+The site now builds in {~~about three minutes~>48 seconds~~}{>>@claude: Lead with the number.<<}
+{==even when one page changed==}{>>@human: Still true with the watcher?<<}{>>@claude: Only for full builds.<<}
 ```
 
 ## Why it works this way
@@ -73,6 +73,7 @@ In the page:
 | `Ctrl+Alt+M` | comment on the selection |
 | `Alt+1` / `2` / `3` / `4` | Document / Split / Markdown (or LaTeX) view; PDF beside the document (LaTeX) |
 | `Ctrl+Shift+B`, `Ctrl+.` | left panel, right panel |
+| hover, `Ctrl+click`, `Alt+←` | peek at a link, citation or reference; go to it; come back |
 | `Ctrl+Z`, `Ctrl+S` | undo any action (accepts included), save now |
 | `?` | help |
 
@@ -88,9 +89,13 @@ round-trip:
   `\ref` as the number it resolves to, unknown keys flagged;
 - figures shown (PDF figures drawn by pdf.js), tables drawn from their `tabular`;
 - the preamble, commented-out runs and tables fold into cards; a click opens the source;
-- an `\input` file opens with Ctrl+click. Macros, labels and the bibliography come from the
-  whole project (the root found through `\documentclass`, a `% !TEX root` comment, or the
-  file that inputs this one).
+- hover a citation, reference, label, macro, `\input` file, image or link to peek at what it
+  points to (the paper's entry and links, the figure, table, equation or section, where a label
+  is used, the macro's definition, the file's headings); Ctrl+click goes there, across files,
+  and Alt+Left comes back; right-click for the rest. Macros, labels and the bibliography come
+  from the whole project (the root found through `\documentclass`, a `% !TEX root` comment, or
+  the file that inputs this one).
+- with the PDF open, Ctrl+click on text shows its page (SyncTeX).
 
 **PDF** (`Alt+4`) compiles the project with `latexmk` beside the document: read-only, every
 suggestion as if accepted, no comments. Review and comments stay in the editor. Compile errors
@@ -120,7 +125,7 @@ Put the settings in the file, so the page and the agent count the same way:
 ```
 
 Every `# ` heading then starts a section counted on its own (heading excluded). `eol=crlf`
-counts each line break as two characters, as OpenReview does.
+counts each line break as two characters, as many web forms do.
 
 Add `compact=safe` (or `max`) and the budget counts, and Copy gives, the same document in fewer
 characters that renders identically: minimal table pipes, no trailing spaces or repeated blank

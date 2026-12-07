@@ -30,7 +30,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import { docStats, langOf } from "../core/index.js";
-import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset } from "./tex.js";
+import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset, syncTexView } from "./tex.js";
 import {
   HOME,
   fileKey,
@@ -354,6 +354,17 @@ export function createApi(options: ApiOptions = {}) {
         const mode = q("mode") === "tracked" ? "tracked" : "clean";
         try {
           return send(res, 200, await compileTex(file, mode));
+        } catch (err) {
+          throw new HttpError(422, err instanceof Error ? err.message : String(err));
+        }
+      }
+
+      case "GET /api/tex/synctex": {
+        const file = checkTex(q("path"));
+        const line = Number(q("line"));
+        if (!Number.isFinite(line) || line < 1) throw new HttpError(400, "line must be a positive number");
+        try {
+          return send(res, 200, { at: await syncTexView(file, line, q("mode") === "tracked" ? "tracked" : "clean") });
         } catch (err) {
           throw new HttpError(422, err instanceof Error ? err.message : String(err));
         }

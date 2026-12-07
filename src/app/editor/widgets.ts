@@ -202,7 +202,6 @@ export class ImageWidget extends WidgetType {
         el.textContent = `${this.src} (${err.message})`;
       },
     );
-    el.title = this.src;
     return el;
   }
   ignoreEvent() {
@@ -283,6 +282,10 @@ export class BlockWidget extends WidgetType {
     return o.key === this.key && o.html === this.html && o.cls === this.cls;
   }
   toDOM(view: EditorView) {
+    // the space around the box is the wrapper's padding: CodeMirror measures heights
+    // without margins, so a margin would shift every position below the block
+    const wrap = document.createElement("div");
+    wrap.className = `cm-lp-block${this.cls.includes("cm-lp-textable-wrap") ? " is-table" : ""}`;
     const el = document.createElement("div");
     el.className = this.cls;
     el.innerHTML = this.html;
@@ -293,7 +296,8 @@ export class BlockWidget extends WidgetType {
       e.preventDefault();
       this.onOpen(view);
     });
-    return el;
+    wrap.append(el);
+    return wrap;
   }
   ignoreEvent() {
     return true;

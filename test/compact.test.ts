@@ -96,7 +96,7 @@ describe("compact", () => {
   });
 
   it("renders the demo document the same", () => {
-    const text = cleanText(readFileSync("example/rebuttal.md", "utf8"));
+    const text = cleanText(readFileSync("example/demo.md", "utf8"));
     expect(render(compact(text, "max", "crlf"))).toBe(render(text));
   });
 });

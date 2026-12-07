@@ -18,6 +18,7 @@ import {
   applyToSource,
   cellRange,
   changeAt,
+  cleanLine,
   cleanText,
   convertLegacy,
   diffToCritic,
@@ -27,6 +28,7 @@ import {
   findTables,
   formatTable,
   langOf,
+  macroDefs,
   originalText,
   parse,
   reject,
@@ -51,7 +53,8 @@ import {
   type InlineFormat,
   type LineFormat,
 } from "../lib/format.ts";
-import { forgetImages, setAssetDoc } from "../lib/pdfimage.ts";
+import { labelLanding, labelLoc, labelUses, macroLoc, paperLinks, samePath } from "../lib/peeks.ts";
+import { assetUrl, forgetImages, setAssetDoc } from "../lib/pdfimage.ts";
 import { getSettings, loadFileState, saveFileState } from "../lib/settings.ts";
 import { texFigure, texInsertEnv, texSetColor, texTable, texToggleInline, texToggleLines, texWrapLink, type TexLine } from "../lib/texformat.ts";
 import { minimalChanges } from "../lib/textdiff.ts";
@@ -60,6 +63,8 @@ import { basename } from "../lib/util.ts";
 import { setActive, setFresh } from "../editor/critic.ts";
 import { widgetHost, type TableAction } from "../editor/host.ts";
 import { toggleRawTable } from "../editor/livePreview.ts";
+import { flashLines, headingForAnchor, keyAt, targetRect, type PeekTarget } from "../editor/peek.ts";
+import { resolveInput } from "../editor/texPreview.ts";
 import { setTexProject, texInfoField } from "../editor/texState.ts";
 import {
   documentExtensions,
@@ -99,7 +104,21 @@ type Events = {
   openBudget: Record<string, never>;
   update: { view: EditorView };
   openFile: { path: string };
+  /** Show the peek of `target` (null target: the pointer left it). `uses`: where a label is referenced. */
+  peek: { view: EditorView; target: PeekTarget | null; anchor: DOMRect | null; pin: boolean; uses?: boolean };
+  peekMenu: { view: EditorView; target: PeekTarget; x: number; y: number };
+  /** A go-to is about to move the document: leave history versions and previews. */
+  navigated: Record<string, never>;
+  syncPdf: { page: number };
 };
+
+/** Open a web link in a new tab (nothing for script URLs). */
+function openUrl(url: string) {
+  if (/^\s*(javascript|data|vbscript):/i.test(url)) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+const SCHEME = /^[a-z][\w+.-]*:/i;
 
 const EMPTY: DocSnapshot = {
   path: null,
@@ -157,7 +176,7 @@ export class Controller implements EditorHost {
         this.emit("update", { view });
       },
     });
-    this.previewView = new EditorView({ state: EditorState.create({ doc: "", extensions: previewExtensions() }) });
+    this.previewView = new EditorView({ state: EditorState.create({ doc: "", extensions: previewExtensions("markdown", this) }) });
 
     widgetHost.suggesting = () => this.suggesting();
     widgetHost.author = () => this.author();
@@ -294,7 +313,7 @@ export class Controller implements EditorHost {
     const lang = this.lang;
     this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup, lang) }));
     this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this, lang) }));
-    this.previewView.setState(EditorState.create({ doc: "", extensions: previewExtensions(lang) }));
+    this.previewView.setState(EditorState.create({ doc: "", extensions: previewExtensions(lang, this) }));
     if (this.project) this.pushProject();
   }
 
@@ -305,7 +324,7 @@ export class Controller implements EditorHost {
 
   showPreview(text: string) {
     if (this.previewView.state.doc.toString() === text) return;
-    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions(this.lang) }));
+    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions(this.lang, this) }));
     if (this.project) this.previewView.dispatch({ effects: setTexProject.of(this.project) });
   }
 
@@ -338,8 +357,8 @@ export class Controller implements EditorHost {
 
   private pushProject() {
     const effects = [setTexProject.of(this.project)];
-    this.docView.dispatch({ effects });
-    this.previewView.dispatch({ effects });
+    // the source view peeks too: it needs the project's labels and bibliography
+    for (const view of [this.docView, this.srcView, this.previewView]) view.dispatch({ effects });
   }
 
   /** The LaTeX project as last read (null for markdown). */
@@ -426,6 +445,215 @@ export class Controller implements EditorHost {
       if (!view.dom.isConnected || !view.dom.offsetParent) continue;
       view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 24 }) });
     }
+  }
+
+  // ---------------------------------------------------------------- peek and go to
+
+  /** Where each go-to started, for Alt+Left. */
+  private trail: { path: string; pos: number }[] = [];
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private pdfOpen = false;
+
+  peek(view: EditorView, target: PeekTarget | null, anchor: DOMRect | null) {
+    this.emit("peek", { view, target, anchor, pin: false });
+  }
+
+  peekMenu(view: EditorView, target: PeekTarget, x: number, y: number) {
+    this.emit("peekMenu", { view, target, x, y });
+  }
+
+  /** Keep the peek of `target` open (the menu's Peek, a go-to with nowhere to go); `uses` lists where a label is referenced. */
+  pinPeek(view: EditorView, target: PeekTarget, uses = false) {
+    const anchor = targetRect(view, target);
+    if (anchor) this.emit("peek", { view, target, anchor, pin: true, uses });
+  }
+
+  goTo(view: EditorView, target: PeekTarget, at?: number) {
+    const path = this.snap.path;
+    // the read-only preview's positions are not the document's: it only peeks
+    const ro = view === this.previewView;
+    switch (target.t) {
+      case "cite": {
+        // several papers: the card lists each with its links
+        if (target.keys.length !== 1) return this.pinPeek(view, target);
+        const entry = view.state.field(texInfoField, false)?.bib[target.keys[0].key];
+        const link = paperLinks(entry)[0];
+        if (link) openUrl(link.href);
+        // no DOI, arXiv id or URL in the entry: search for its title
+        else if (entry?.title) openUrl(`https://scholar.google.com/scholar?q=${encodeURIComponent(entry.title)}`);
+        else this.pinPeek(view, target);
+        return;
+      }
+      case "ref": {
+        const key = keyAt(target, at);
+        const loc = key ? labelLoc(view.state, key, path) : null;
+        if (!key || !loc || ro) return this.pinPeek(view, target);
+        void this.navigate(target.from, loc.file, (state) => {
+          const own = state.field(texInfoField, false)?.numbers.labels[key];
+          return labelLanding(state, own?.at ?? loc.at, own?.kind ?? loc.kind);
+        });
+        return;
+      }
+      case "label": {
+        // one use: go there; several: list them
+        const uses = ro ? [] : labelUses(view.state, target.key, path);
+        if (uses.length === 1) return this.goToPlace(target.from, uses[0].file, uses[0].at);
+        return this.pinPeek(view, target, true);
+      }
+      case "macro": {
+        const loc = macroLoc(view.state, target.name, path);
+        if (!loc || ro) return this.pinPeek(view, target);
+        void this.navigate(target.from, loc.file, (state) => {
+          const at = loc.file ? (macroDefs(state.doc.toString())[target.name] ?? loc.at) : loc.at;
+          const line = state.doc.lineAt(Math.min(at, state.doc.length));
+          return { from: line.from, to: line.to };
+        });
+        return;
+      }
+      case "input": {
+        const file = resolveInput(target.path, { root: this.project?.root ?? null, doc: path });
+        if (!file || ro) return this.pinPeek(view, target);
+        void this.navigate(target.from, file, () => ({ from: 0, to: 0 }), false);
+        return;
+      }
+      case "image":
+        openUrl(assetUrl(target.ref));
+        return;
+      case "link": {
+        const href = target.href.trim();
+        if (href.startsWith("#") && this.lang === "markdown") {
+          const h = headingForAnchor(view.state, href);
+          if (!h || ro) return this.pinPeek(view, target);
+          void this.navigate(target.from, null, (state) => {
+            const line = state.doc.lineAt(Math.min(h.pos, state.doc.length));
+            return { from: line.from, to: line.to };
+          });
+          return;
+        }
+        if (!SCHEME.test(href) && !href.startsWith("//")) {
+          // a document beside this one opens here; any other file through the asset route
+          const file = href.replace(/[#?].*$/, "");
+          const doc = /\.(md|markdown|tex)$/i.test(file) && path ? resolveInput(decodeURIComponent(file), { root: null, doc: path }) : null;
+          if (doc && !ro) void this.navigate(target.from, doc, () => ({ from: 0, to: 0 }), false);
+          else openUrl(assetUrl(decodeURIComponent(file)));
+          return;
+        }
+        openUrl(href);
+      }
+    }
+  }
+
+  /** Go to `at` in `file` (this file when null), from `origin`: a use of a label, a heading of an included file. */
+  goToPlace(origin: number, file: string | null, at: number) {
+    void this.navigate(origin, file && !samePath(file, this.snap.path) ? file : null, (state) => {
+      const line = state.doc.lineAt(Math.min(at, state.doc.length));
+      return { from: line.from, to: line.to };
+    });
+  }
+
+  /** Put the cursor at `pos` in `view` (which shows the source there) and focus it. */
+  editAt(view: EditorView, pos: number) {
+    view.dispatch({ selection: EditorSelection.cursor(Math.min(pos, view.state.doc.length)), userEvent: "select", scrollIntoView: true });
+    view.focus();
+  }
+
+  /** Replace [from, to) as typed (suggesting mode applies), the cursor left where it is. */
+  replaceRange(from: number, to: number, insert: string) {
+    this.docView.dispatch({ changes: { from, to, insert }, userEvent: "input", annotations: [reasonAnn.of("edit")] });
+  }
+
+  /** Go somewhere, remembering where we were for Alt+Left. */
+  private async navigate(origin: number, file: string | null, land: (state: EditorState) => { from: number; to: number }, flash = true) {
+    const here = this.snap.path;
+    if (!here) return;
+    this.trail.push({ path: here, pos: origin });
+    if (this.trail.length > 50) this.trail.shift();
+    this.emit("navigated", {});
+    if (file && !samePath(file, here)) {
+      if (!(await this.open(file))) {
+        this.trail.pop();
+        toast({ tone: "error", title: "Could not open the file", body: this.snap.error ?? file, timeout: 6000 });
+        return;
+      }
+    }
+    requestAnimationFrame(() => {
+      const r = land(this.docView.state);
+      this.landAt(r.from, r.to, flash);
+    });
+  }
+
+  /** Back to where the last go-to started. */
+  back(): boolean {
+    const last = this.trail.pop();
+    if (!last) return false;
+    void (async () => {
+      this.emit("navigated", {});
+      if (!samePath(last.path, this.snap.path) && !(await this.open(last.path))) return;
+      requestAnimationFrame(() => this.landAt(last.pos, last.pos, true));
+    })();
+    return true;
+  }
+
+  /** Bring [from, to] into view in both editors and light it up for a moment. */
+  private landAt(from: number, to: number, flash: boolean) {
+    const len = this.docView.state.doc.length;
+    from = Math.min(from, len);
+    to = Math.min(Math.max(to, from), len);
+    this.reveal(from);
+    const long = this.docView.state.doc.lineAt(to).number - this.docView.state.doc.lineAt(from).number > 8;
+    for (const view of [this.docView, this.srcView]) {
+      if (!view.dom.isConnected || !view.dom.offsetParent) continue;
+      const effects: StateEffect<unknown>[] = [EditorView.scrollIntoView(from, long ? { y: "start", yMargin: 64 } : { y: "center" })];
+      if (flash) effects.push(flashLines.of({ from, to }));
+      view.dispatch({ effects });
+      // blocks drawn in place of lines (a table, a card) take no line decoration: light them directly
+      if (flash) {
+        setTimeout(() => {
+          for (const el of view.contentDOM.children) {
+            if (el.classList.contains("cm-line")) continue;
+            let pos: number;
+            try {
+              pos = view.posAtDOM(el);
+            } catch {
+              continue;
+            }
+            if (pos < from || pos > to) continue;
+            el.classList.remove("rl-landed-el");
+            void (el as HTMLElement).offsetWidth;
+            el.classList.add("rl-landed-el");
+          }
+        }, 80);
+      }
+    }
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => {
+      for (const view of [this.docView, this.srcView]) view.dispatch({ effects: flashLines.of(null) });
+    }, 1800);
+  }
+
+  /** The PDF pane is open: Ctrl+click on text finds its place in the PDF. */
+  setPdfOpen(on: boolean) {
+    this.pdfOpen = on;
+  }
+
+  syncPdf(view: EditorView, pos: number): boolean {
+    const path = this.snap.path;
+    if (!this.pdfOpen || !path || this.lang !== "latex" || view === this.previewView) return false;
+    const line = cleanLine(view.state.doc.toString(), pos, "latex");
+    api.synctex(path, line).then(
+      (at) => {
+        if (at) this.emit("syncPdf", { page: at.page });
+        else toast({ tone: "info", title: "Not in the PDF", timeout: 2500 });
+      },
+      (err: Error) => toast({ tone: "error", title: "Could not find it in the PDF", body: err.message }),
+    );
+    return true;
+  }
+
+  /** The PDF at the cursor of the editor last used. */
+  syncPdfAtCursor(): boolean {
+    const view = this.srcView.hasFocus || !this.docView.dom.offsetParent ? this.srcView : this.docView;
+    return this.syncPdf(view, view.state.selection.main.head);
   }
 
   // ---------------------------------------------------------------- folding

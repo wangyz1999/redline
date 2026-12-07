@@ -515,7 +515,6 @@ export function CommentForm({ onSubmit, onCancel, quote }: { onSubmit: (text: st
         }}
       />
       <div className="mt-2 flex items-center justify-end gap-1.5">
-        <span className="mr-auto text-[11px] text-subtle">Enter to post</span>
         <button type="button" className="rl-btn is-sm" onClick={onCancel}>
           Cancel
         </button>

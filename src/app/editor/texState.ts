@@ -16,6 +16,7 @@ import {
   type MacroDef,
   type MacroTable,
   type TexHeading,
+  type TexLabel,
   type TexNumbers,
   type TexScan,
 } from "../../core/index.ts";
@@ -31,8 +32,13 @@ export interface TexProject {
   files: string[];
   macros: MacroTable;
   colors: Record<string, string>;
-  labels: TexNumbers["labels"];
+  /** Every label of the project, with the file it is in. */
+  labels: Record<string, TexLabel>;
   bib: Record<string, BibEntry>;
+  /** Where each macro is defined. */
+  macroDefs: Record<string, { file: string; at: number }>;
+  /** Where each label is referenced. */
+  uses: Record<string, { file: string; at: number }[]>;
   graphicspath: string[];
   program: string | null;
 }

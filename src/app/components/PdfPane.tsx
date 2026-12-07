@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CompileResult } from "../lib/api.ts";
 import { Icon, I } from "../lib/icons.tsx";
-import { basename, cx } from "../lib/util.ts";
+import { basename, cx, MOD } from "../lib/util.ts";
 import { controller } from "../state/controller.ts";
 
 export function PdfPane({ path, onJump }: { path: string; onJump: (file: string, line: number) => void }) {
@@ -17,7 +17,18 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
   const [error, setError] = useState<string | null>(null);
   const [stamp, setStamp] = useState(0);
   const [showLog, setShowLog] = useState(false);
+  /** The page to show, from a jump to the PDF (Ctrl+click in the editor). */
+  const [page, setPage] = useState<{ n: number; seq: number } | null>(null);
   const seq = useRef(0);
+
+  useEffect(() => {
+    controller.setPdfOpen(true);
+    const off = controller.on("syncPdf", (e) => setPage((p) => ({ n: e.page, seq: (p?.seq ?? 0) + 1 })));
+    return () => {
+      controller.setPdfOpen(false);
+      off();
+    };
+  }, []);
 
   const compile = useCallback(
     async () => {
@@ -55,7 +66,11 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
     : error
       ? "Could not compile"
       : result
-        ? `${result.ok ? "Built" : result.pdf ? "Built with errors" : "Failed"} · ${result.engine} · ${(result.ms / 1000).toFixed(1)} s`
+        ? result.ok
+          ? `${(result.ms / 1000).toFixed(1)} s`
+          : result.pdf
+            ? "Built with errors"
+            : "Failed"
         : "";
 
   return (
@@ -65,12 +80,14 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
           <Icon icon={I.sync} className={cx("text-[11px]", busy && "animate-spin")} />
           Recompile
         </button>
-        <span className="text-[11.5px] text-subtle" data-tip="Every suggestion as if accepted, comments left out. Review in the editor.">
-          Clean text
-        </span>
-        <span className={cx("ml-auto truncate text-[11.5px]", error || (result && !result.pdf) ? "text-err" : result && !result.ok ? "text-warn" : "text-subtle")} role="status" aria-live="polite">
+        <span className={cx("ml-auto truncate text-[11.5px]", error || (result && !result.pdf) ? "text-err" : result && !result.ok ? "text-warn" : "text-subtle")} role="status" aria-live="polite" data-tip={result ? `${result.engine}, suggestions accepted, comments left out` : undefined}>
           {status}
         </span>
+        {stamp > 0 && (
+          <button type="button" className="rl-btn is-sm is-ghost" onClick={() => controller.syncPdfAtCursor()} data-tip={`Show the cursor's place (${MOD}+click in the text)`} aria-label="Show the cursor's place">
+            <Icon icon={I.locate} className="text-[11px]" />
+          </button>
+        )}
         {stamp > 0 && (
           <a className="rl-btn is-sm is-ghost" href={api.pdfUrl(path, mode, stamp)} target="_blank" rel="noopener noreferrer" data-tip="Open the PDF in a new tab" aria-label="Open the PDF in a new tab">
             <Icon icon={I.external} className="text-[11px]" />
@@ -112,7 +129,7 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
           )}
           {result && !result.ok && result.logTail && (
             <button type="button" className="mt-1 text-[11.5px] text-subtle underline" onClick={() => setShowLog((v) => !v)}>
-              {showLog ? "Hide the log" : "Show the end of the log"}
+              {showLog ? "Hide log" : "Log"}
             </button>
           )}
           {showLog && result?.logTail && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-hover p-2 text-[11px]">{result.logTail}</pre>}
@@ -120,14 +137,16 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
       )}
       <div className="relative min-h-0 flex-1">
         {stamp > 0 ? (
-          <iframe key={stamp} title="Compiled PDF" className="h-full w-full border-0 bg-white" src={`${api.pdfUrl(path, mode, stamp)}#view=FitH`} />
+          <iframe
+            key={`${stamp}:${page?.seq ?? 0}`}
+            title="Compiled PDF"
+            className="h-full w-full border-0 bg-white"
+            src={`${api.pdfUrl(path, mode, stamp)}#${page ? `page=${page.n}&` : ""}view=FitH`}
+          />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-[13px] text-subtle">
             <Icon icon={I.pdf} className="text-[26px] opacity-50" />
-            {busy ? "Compiling the project…" : error ? "No PDF: see the message above." : result && !result.pdf ? "LaTeX wrote no PDF: see the errors above." : "No PDF yet."}
-            <span className="max-w-[340px] text-[12px]">
-              A preview of how the paper typesets, read-only: suggestions as if accepted, comments left out. Review stays in the editor.
-            </span>
+            {busy ? "Compiling…" : "No PDF"}
           </div>
         )}
       </div>

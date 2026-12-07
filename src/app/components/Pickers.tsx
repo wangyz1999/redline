@@ -37,7 +37,6 @@ export function TablePicker({ onPick }: { onPick: (rows: number, cols: number) =
           );
         })}
       </div>
-      <div className="mt-2 text-[11px] text-subtle">Body rows × columns, plus a header row</div>
     </div>
   );
 }
