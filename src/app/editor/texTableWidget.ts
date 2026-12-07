@@ -160,6 +160,18 @@ export class TexTableWidget extends WidgetType {
       { icon: svg(I.left) + "<b>+</b>", label: "Insert column left", run: () => act({ op: "insertCol", at: sel!.col }, { ...sel! }), enabled: structural },
       { icon: svg(I.right) + "<b>+</b>", label: "Insert column right", run: () => act({ op: "insertCol", at: sel!.col + 1 }, { row: sel!.row, col: sel!.col + 1 }), enabled: structural },
       { icon: svg(I.trash), label: "Delete column", run: () => act({ op: "deleteCol", at: sel!.col }), enabled: () => structural() ?? (cols <= 1 ? "A table needs one column" : null) },
+      {
+        icon: svg(I.chevronLeft),
+        label: "Move column left",
+        run: () => act({ op: "moveCol", from: sel!.col, to: sel!.col - 1 }, { row: sel!.row, col: sel!.col - 1 }),
+        enabled: () => structural() ?? (sel!.col <= 0 ? "Already at the left" : null),
+      },
+      {
+        icon: svg(I.chevronRight),
+        label: "Move column right",
+        run: () => act({ op: "moveCol", from: sel!.col, to: sel!.col + 1 }, { row: sel!.row, col: sel!.col + 1 }),
+        enabled: () => structural() ?? (sel!.col >= cols - 1 ? "Already at the right" : null),
+      },
       "|",
       { icon: svg(I.code), label: "Edit the LaTeX", run: () => act({ op: "source" }), enabled: () => null },
     ];

@@ -118,6 +118,45 @@ describe("table edits", () => {
     expect(out).toContain("a & & b & c");
   });
 
+  it("moves a column, cells and spec together", () => {
+    const right = op(BOOKTABS, { op: "moveCol", from: 0, to: 1 });
+    const t = table(right);
+    expect(t.spec?.text).toBe("clr");
+    expect(t.rows.map((r) => r.cells.map((c) => c.text))).toEqual([
+      ["Acc", "Method", "Time"],
+      ["71.2", "Base", "3 s"],
+      ["\\textbf{80.1}", "Ours", "4 s"],
+    ]);
+    expect(right).toContain("4 s \\\\ % best\n\\bottomrule");
+    const left = op(BOOKTABS, { op: "moveCol", from: 2, to: 1 });
+    expect(table(left).spec?.text).toBe("lrc");
+    expect(left).toContain("Base & 3 s & 71.2 \\\\");
+    expect(op(right, { op: "moveCol", from: 1, to: 0 })).toBe(BOOKTABS);
+  });
+
+  it("moves a column's spec with its options and an empty cell with spaces", () => {
+    const src = "\\begin{tabular}{|>{\\bfseries}l|S[table-format=2.1]|}\na & \\\\\nb & 2.5 \\\\\nc \\\\\n\\end{tabular}";
+    const out = op(src, { op: "moveCol", from: 0, to: 1 });
+    expect(table(out).spec?.text).toBe("|S[table-format=2.1]|>{\\bfseries}l|");
+    expect(out).toContain("\n & a \\\\\n2.5 & b \\\\\n& c \\\\\n");
+    expect(table(out).rows.map((r) => r.cells.map((c) => c.text))).toEqual([
+      ["", "a"],
+      ["2.5", "b"],
+      ["", "c"],
+    ]);
+  });
+
+  it("keeps a multicolumn over both columns and refuses one that crosses", () => {
+    const over = "\\begin{tabular}{lll}\n\\multicolumn{2}{c}{Both} & z \\\\\na & b & c \\\\\n\\end{tabular}";
+    const out = op(over, { op: "moveCol", from: 0, to: 1 });
+    expect(out).toContain("\\multicolumn{2}{c}{Both} & z");
+    expect(out).toContain("b & a & c");
+    expect("error" in tableOpEdits(over, table(over), { op: "moveCol", from: 1, to: 2 })).toBe(true);
+    expect("error" in tableOpEdits(over, table(over), { op: "moveCol", from: 0, to: 2 })).toBe(true);
+    const comment = "\\begin{tabular}{ll}\na % x\n & b \\\\\n\\end{tabular}";
+    expect("error" in tableOpEdits(comment, table(comment), { op: "moveCol", from: 0, to: 1 })).toBe(true);
+  });
+
   it("refuses spec edits it cannot make exactly", () => {
     const src = "\\begin{tabular}{*{3}{c}}\na & b & c \\\\\n\\end{tabular}";
     const r = tableOpEdits(src, table(src), { op: "insertCol", at: 1 });

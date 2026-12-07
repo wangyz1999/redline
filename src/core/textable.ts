@@ -1,7 +1,7 @@
 /**
  * LaTeX tables (`tabular` and its relatives) as a grid of cells with source ranges, and the
- * edits a table editor makes: set a cell, insert, delete or move a row, insert or delete a
- * column. Every edit touches only the text it has to: rules (`\hline`, `\midrule`, ...),
+ * edits a table editor makes: set a cell, insert, delete or move a row, insert, delete or
+ * move a column. Every edit touches only the text it has to: rules (`\hline`, `\midrule`, ...),
  * row colors, comments and the layout of the source stay as they were.
  *
  * A cell is the text between `&` separators at the top level of a row (outside braces, math
@@ -308,7 +308,8 @@ export type TexTableOp =
   | { op: "deleteRow"; at: number }
   | { op: "moveRow"; from: number; to: number }
   | { op: "insertCol"; at: number }
-  | { op: "deleteCol"; at: number };
+  | { op: "deleteCol"; at: number }
+  | { op: "moveCol"; from: number; to: number };
 
 /** The edits for one structural change, or an error saying why it cannot be made. */
 export function tableOpEdits(src: string, t: TexTable, o: TexTableOp): TexEdit[] | { error: string } {
@@ -407,7 +408,96 @@ export function tableOpEdits(src: string, t: TexTable, o: TexTableOp): TexEdit[]
       if (specEdit.edit) edits.push(specEdit.edit);
       return edits;
     }
+    case "moveCol": {
+      // two neighbouring columns trade places, cell by cell and in the spec
+      const lo = Math.min(o.from, o.to);
+      const hi = lo + 1;
+      if (Math.max(o.from, o.to) !== hi || lo < 0 || hi >= t.cols) return { error: "No such column" };
+      const edits: TexEdit[] = [];
+      for (const r of t.rows) {
+        const a = cellAt(r, lo);
+        const b = cellAt(r, hi);
+        if (!a) continue;
+        if (a.cell === b?.cell) continue;
+        if (a.cell.span > 1 || (b && b.cell.span > 1)) return { error: "A merged cell spans the column: move it in the LaTeX" };
+        if (!b) {
+          // a short row: the empty cell past its end comes first
+          const [from] = trimRange(src, a.cell.segFrom, a.cell.segTo);
+          edits.push(a.index === 0 ? { from, to: from, insert: "& " } : { from: a.cell.segFrom, to: a.cell.segFrom, insert: " &" });
+          continue;
+        }
+        const [af, at] = trimRange(src, a.cell.segFrom, a.cell.segTo);
+        const [bf, bt] = trimRange(src, b.cell.segFrom, b.cell.segTo);
+        const x = src.slice(af, at);
+        const y = src.slice(bf, bt);
+        if (endsInComment(x) || endsInComment(y)) return { error: "A cell that moves ends in a comment: move it in the LaTeX" };
+        edits.push(putCell(src, af, at, y), putCell(src, bf, bt, x));
+      }
+      const specEdit = specSwap(t, lo);
+      if ("error" in specEdit) return specEdit;
+      edits.push(...specEdit.edits);
+      return edits;
+    }
   }
+}
+
+/** A comment on the last line of a cell's text would swallow what follows it. */
+function endsInComment(text: string): boolean {
+  return /(^|[^\\])%/.test(text.slice(text.lastIndexOf("\n") + 1));
+}
+
+/** Replace a cell's text, with a space around text put into an empty cell. */
+function putCell(src: string, from: number, to: number, text: string): TexEdit {
+  if (from < to || !text) return { from, to, insert: text };
+  const before = src[from - 1];
+  const after = src[to];
+  const lead = before && before !== " " && before !== "\n" ? " " : "";
+  const trail = after === "&" || after === "\\" ? " " : "";
+  return { from, to, insert: `${lead}${text}${trail}` };
+}
+
+/** A spec column with what belongs to it: `>{..}` before, `[..]` and `<{..}` after. */
+function specExtent(spec: string, c: { from: number; to: number }): { from: number; to: number } {
+  let from = c.from;
+  while (spec[from - 1] === "}") {
+    let depth = 0;
+    let p = from - 1;
+    for (; p >= 0; p--) {
+      if (spec[p] === "}") depth++;
+      else if (spec[p] === "{" && --depth === 0) break;
+    }
+    if (p > 0 && spec[p - 1] === ">") from = p - 1;
+    else break;
+  }
+  let to = c.to;
+  for (;;) {
+    if (spec[to] === "[") {
+      const e = spec.indexOf("]", to);
+      if (e < 0) break;
+      to = e + 1;
+    } else if (spec[to] === "<" && spec[to + 1] === "{") {
+      const e = groupEnd(spec, to + 1, spec.length);
+      if (e < 0) break;
+      to = e;
+    } else break;
+  }
+  return { from, to };
+}
+
+function specSwap(t: TexTable, lo: number): { edits: TexEdit[] } | { error: string } {
+  if (!t.spec) return { edits: [] };
+  const cols = specColumns(t.spec.text);
+  if (cols.some((c) => c.repeat)) return { error: "The column spec repeats columns (*{n}{..}): change it in the LaTeX" };
+  if (!cols[lo] || !cols[lo + 1]) return { edits: [] };
+  const a = specExtent(t.spec.text, cols[lo]);
+  const b = specExtent(t.spec.text, cols[lo + 1]);
+  const s = t.spec.from;
+  return {
+    edits: [
+      { from: s + a.from, to: s + a.to, insert: t.spec.text.slice(b.from, b.to) },
+      { from: s + b.from, to: s + b.to, insert: t.spec.text.slice(a.from, a.to) },
+    ],
+  };
 }
 
 function specInsert(t: TexTable, at: number): { edit: TexEdit | null } | { error: string } {
