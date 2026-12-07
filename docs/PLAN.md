@@ -1,8 +1,12 @@
 # Plan: agent-native redline, more formats, LaTeX tables
 
-Status: in progress on `feat/agent-native`. Each workstream ships on its own with
-`npm test`, `npm run typecheck` and `npm run build` clean. The checklist at the end is the
-source of truth for what is done.
+As of 2026-12-06, `feat/agent-native` contains the LaTeX table grid, quieter cards and
+the new formats. The agent-native UI core and server are in the local working tree.
+Resume with §1.4, the CLI, then connect the page in §1.5. See the checklist for the
+remaining work and verification.
+
+Each workstream ships on its own after `npm test`, `npm run typecheck` and
+`npm run build` pass.
 
 ## Goals
 
@@ -48,7 +52,12 @@ source of truth for what is done.
 
 ### 1.1 The registry (`src/core/ui.ts`)
 
-Pure and shared by the page, the server and the CLI.
+The local checkpoint defines `UI_SETTINGS`, `UI_COMMANDS`, typed coercion, value
+provenance and parsing for hint and question actions. `test/ui.test.ts` covers these
+along with profile detection and settings comments. The CLI and page still need to
+consume the shared registry and verify parity with the existing controls.
+
+The registry is pure TypeScript for the page, server and CLI to share.
 
 - `UI_SETTINGS`: id, type (`enum` | `number` | `boolean` | `string` | `list`), values,
   default, scope (`global` | `file`), group, label, description, `common` (shown in the
@@ -65,15 +74,15 @@ Pure and shared by the page, the server and the CLI.
 A profile is data: which panels and tabs exist, settings, tips, CSS, and detection rules.
 
 ```json
-{ "id": "rebuttal", "label": "Rebuttal", "extends": "markdown",
-  "detect": { "formats": ["markdown"], "headings": "^#\\s*(Reviewer|Response|R\\d)", "config": "limit" },
+{ "id": "review-response", "label": "Review response", "extends": "rebuttal",
+  "detect": { "formats": ["markdown"], "headings": "^(Reviewer|Response|R\\d)", "config": ["limit"] },
   "panels": { "right": ["review", "budget"] },
   "settings": { "panel.right.tab": "budget" },
-  "tips": ["copy-section", "compact"] }
+  "tips": ["budget", "compact"] }
 ```
 
-Built-ins: `note` (markdown, txt), `blog` (front matter), `paper` (LaTeX, Typst),
-`rebuttal` and `form` (sections with limits), `notebook` (Quarto, R Markdown, MDX),
+Built-ins: `note` (markdown, txt), `blog` (front matter, MDX), `paper` (LaTeX, Typst),
+`rebuttal` and `form` (sections with limits), `notebook` (Quarto, R Markdown),
 `cv` (awesome-cv and similar classes), `word` (.docx). User profiles live in
 `~/.redline/profiles/*.json` and may extend built-ins.
 
@@ -81,16 +90,24 @@ Built-ins: `note` (markdown, txt), `blog` (front matter), `paper` (LaTeX, Typst)
 Precedence: a profile the person or agent chose for this file, then
 `<!-- redline: profile=... -->` in the file, then detection.
 
-The **budget panel** shows when the profile lists it, or the file sets a `limit=`, or
-`budget.panel` is `show`; it is hidden otherwise.
+`budget.panel` takes an explicit `show` or `hide`. In `auto`, the **budget panel**
+shows when the profile lists it or the file sets a `limit=`. Profile selection and
+this visibility calculation are implemented locally. The page still needs to apply them.
 
 ### 1.3 Storage and API (`src/server/ui.ts`)
+
+The local checkpoint implements the JSON store, audit log, UI routes, file watcher,
+page reports, and server discovery for both Vite and the standalone server. The store
+tracks who set each value. Protecting user-owned settings and profiles and restoring
+prior values through Undo are still part of the CLI and page integration.
 
 ```
 ~/.redline/ui/settings.json          global values + who set them
 ~/.redline/ui/files/<key>.json       per-file values, profile choice
 ~/.redline/ui/inbox.json             hints and questions, answers
 ~/.redline/ui/log.jsonl              every UI change: when, what, who
+~/.redline/ui/page.json              latest page report
+~/.redline/ui/extensions.json        extension consent by content hash
 ~/.redline/profiles/*.json           user profiles
 ~/.redline/user.css                  user CSS, applied to every page
 ~/.redline/extensions/<id>/          extensions
@@ -101,18 +118,27 @@ API (localhost only, like the rest):
 
 | Route | What |
 |---|---|
-| `GET /api/ui?path=` | schema, values with sources, profiles, chosen profile, user CSS, extensions, inbox |
-| `PATCH /api/ui` | `{path?, scope, set, unset, by}` |
-| `POST /api/ui/run` | `{command, args, by}`: the open pages run it |
+| `GET /api/ui?path=&fresh=1` | schema, values with sources, profiles, chosen profile, CSS, extensions, inbox. `fresh=1` reruns detection. |
+| `PATCH /api/ui` | `{path?, scope?, set, unset, by}` with global, file or automatic scope |
+| `POST /api/ui/profile` | `{path, id, by}` with `null` or `auto` to clear the choice |
+| `POST /api/ui/run` | `{command, arg?, by}` broadcasts a command to open pages |
 | `POST /api/ui/report` | the page reports what is on screen |
 | `POST /api/ui/hint`, `/api/ui/ask`, `/api/ui/answer`, `/api/ui/dismiss` | the inbox |
-| `GET /api/ui/events` | SSE: `ui` (values, profiles, css, extensions changed), `run`, `inbox` |
-| `GET /api/ext/file?id=&file=` | an extension's files |
+| `GET /api/ui/events` | `ui` events name changed stores, including inbox. `run` events carry commands. |
+| `POST /api/ext/enable`, `/api/ext/disable` | update the extension's stored consent |
+| `GET /api/ext/<id>/<file>` | serve a file from an enabled extension |
 
-The server watches the files above, so an agent editing them by hand works the same as
-the CLI.
+The server watches UI settings, profiles, CSS, extensions and the inbox while a page
+subscribes. Inbox storage records answers and computes the default for expired
+questions. The page still needs to run the action when a person answers.
 
 ### 1.4 CLI
+
+Start with `src/cli/ui.ts` and wire it into `src/cli/index.ts` and its help output.
+Use the registry and local store for offline reads and writes, `server.json` to find
+open pages for live commands, and the page report to show what the person sees.
+`context` should include the document's format, review state, config, UI provenance
+and Word working-copy path when applicable. `config` can reuse `updateConfig`.
 
 ```
 redline ui [--json]                    what the page shows now (or would show)
@@ -133,11 +159,14 @@ Commands in `--action` / `--choice` are `ui run` commands or `set KEY=VALUE`.
 
 ### 1.5 The page
 
+- The current page uses localStorage for settings. Fetch UI state on open or explicit
+  refresh and subscribe to UI events for updates. Apply the profile's panel and tab
+  choices, budget visibility and CSS without resetting the editor selection or scroll.
 - `settings.ts` keeps its API (`useSettings`) but reads resolved values from the server
   and writes through `PATCH /api/ui`; localStorage is only a cache for the first paint.
 - A **command registry** (`src/app/lib/commands.ts`): view switches, panels, review
   navigation, accept/reject all, export, compile, theme, profile switch, ...
-- **Command palette** (`Ctrl+K`): commands, settings and profiles, searched together.
+- **Command palette** (`Ctrl+Shift+P`): commands, settings and profiles, searched together.
 - **Profile chip** in the top bar: names the profile; tooltip says why it was picked;
   click to switch.
 - **Agent changes** show a toast "@claude changed View to Split · Undo".
@@ -147,6 +176,10 @@ Commands in `--action` / `--choice` are `ui run` commands or `set KEY=VALUE`.
   `redline ui` answers "what does the person see".
 
 ### 1.6 Extensions
+
+The local server discovers extensions, tracks consent by content hash and serves files
+for enabled extensions. The page loader, registration API, enable prompts, error
+handling and CLI template and docs remain open.
 
 ```
 ~/.redline/extensions/<id>/extension.json   { id, name, version, description, main, style }
@@ -188,8 +221,15 @@ never undo the person's own choices; at most one hint per turn; questions only a
 | `.typ` | new `typstPreview.ts`: headings (numbered when `#set heading(numbering)` asks), `*strong*`, `_emph_`, raw, math source, labels hidden, refs and cites as chips, `#set`/`#show`/`#import` preamble as a card, lists, `#link`, `#image`, `#figure` | plain text of the markup, per `=` section | PDF pane via `typst compile` when on PATH |
 | `.docx` | working copy (markdown) | markdown | Apply, Export with changes |
 
-Settings comment per format: `<!-- redline: ... -->` (markdown family, txt),
-`% redline: ...` (LaTeX), `// redline: ...` (Typst).
+Settings comment per format: `<!-- redline: ... -->` (markdown, Quarto, R Markdown,
+txt and Word's working copy), `{/* redline: ... */}` (MDX), `% redline: ...` (LaTeX),
+`// redline: ...` (Typst).
+
+The committed Typst preview handles headings, inline markup, raw text, math source,
+setup cards, lists, links and `@` references. Heading numbering and dedicated image
+and figure previews remain open. The PDF pane is wired to `typst compile`, and the
+missing-executable case was exercised. A successful compile into the PDF pane still
+needs a smoke check with Typst on PATH.
 
 ### 2.3 Word (`src/core/docx/`)
 
@@ -212,7 +252,8 @@ that keeps byte offsets, and the model.
   author and date, and comment threads are Word comments with replies.
 - **Server**: opening `x.docx` creates or refreshes the working copy under
   `~/.redline/work/<key>/x.docx.md`; the page shows the working copy with a bar
-  (source, Apply, Export). `redline context x.docx` tells the agent the working path.
+  (source, Apply, Export). Reporting the working path via `redline context x.docx`
+  remains part of §1.4.
 - **Limits (v1)**: adding or removing table rows or columns, editing headers and
   footers, text boxes, tracked formatting changes, `.doc`.
 
@@ -223,8 +264,8 @@ that keeps byte offsets, and the model.
 - The widget draws the grid (cells through `texHtml`), selects cells, edits a cell's
   LaTeX in place (Enter / double-click / typing), Tab and arrows move. In Suggesting mode
   a cell edit becomes a suggestion inside that cell.
-- Rows and columns: insert above/below/left/right, delete, move (Editing mode); a new
-  column adds a letter to the column spec.
+- In Editing mode, insert, delete or move rows, and insert or delete columns. A new
+  column adds a letter to the column spec. Moving columns remains open.
 - "Edit LaTeX" opens the source in place; leaving it shows the table again.
 
 ## 4. Quieter LaTeX cards
@@ -237,25 +278,44 @@ that keeps byte offsets, and the model.
 
 ## Testing
 
+The local checkpoint passed 132 tests, typecheck and build. The build emitted Vite's
+chunk-size warning. The implementation session exercised the LaTeX grid and cards,
+new text previews and Word workflow with synthetic files. The agent UI end-to-end
+checks remain open.
+
 - Core: registry and coercion, profile detection, format detection, Typst scanning and
   counting, docx read/view/apply/export (synthetic documents built in the tests), LaTeX
   table parse and ops. Test documents are synthetic only (never personal documents).
-- Server and CLI: a scripted smoke run against a temporary `REDLINE_HOME`.
-- Page: run in the browser for the visible changes (cards, table editor, palette,
-  profile chip, toasts, inbox).
+- Server and CLI: smoke-test schema and context output, settings and profile writes
+  with and without a page, direct JSON edits over SSE, and inbox and extension state
+  with a temporary `REDLINE_HOME`.
+- Page: check the palette, automatic and explicit profile choice, budget visibility,
+  setting provenance and Undo, inbox answers and expiry, and extension consent after
+  editing an extension.
 
 ## Checklist
 
-- [ ] 4. Quieter LaTeX cards
-- [ ] 3. LaTeX table editor
-- [ ] 2.1 Languages and formats
-- [ ] 2.2 txt, mdx, qmd, Rmd
-- [ ] 2.2 Typst
-- [ ] 2.3 Word
-- [ ] 1.1 Registry
-- [ ] 1.2 Profiles and detection, budget panel visibility
-- [ ] 1.3 Storage and API
-- [ ] 1.4 CLI
-- [ ] 1.5 Page: server-backed settings, palette, profile chip, agent toasts, inbox, tips
-- [ ] 1.6 Extensions
-- [ ] 1.7 Agent instructions, README, AGENTS.md
+### Committed on `feat/agent-native`
+
+- [x] §4 Quieter LaTeX cards (`3c670d5`)
+- [x] §3 LaTeX table grid, cell editing, row operations and column insert/delete (`3c670d5`)
+- [x] §2.1 Languages and formats (`665d08e`)
+- [x] §2.2 Plain text, MDX, Quarto and R Markdown (`665d08e`)
+- [x] §2.2 Typst live preview, budgets and PDF build wiring (`665d08e`)
+- [x] §2.3 Word working copy, Apply, and tracked export (`5b259c6`)
+
+### Local checkpoint (uncommitted)
+
+- [x] §1.1 Core registry and tests in `src/core/ui.ts` and `test/ui.test.ts`
+- [x] §1.2 Profile detection, settings-comment keys and budget logic in `src/core/profiles.ts` and `src/core/count.ts`
+- [x] §1.3 JSON storage, UI routes, SSE and server discovery in `src/server/ui.ts`, `src/server/api.ts`, `src/server/serve.ts` and `vite.config.ts`
+
+### Remaining
+
+- [ ] §1.4 CLI, starting with `ui schema`, `ui` and `context`
+- [ ] §1.5 Page settings, profile layout, palette, page reports, agent toasts with Undo, inbox and tips
+- [ ] §1.6 Extension loader, consent prompts, registration API and CLI tooling
+- [ ] §1.7 Agent instructions, README and AGENTS.md
+- [ ] Agent UI CLI, API and browser smoke checks
+- [ ] §2.2 Typst heading numbering, dedicated image and figure previews, and successful PDF build smoke check
+- [ ] §3 LaTeX column moves
