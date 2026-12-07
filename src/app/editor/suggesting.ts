@@ -10,6 +10,7 @@ import { suggestEdit, type Change } from "../../core/index.ts";
 import type { SaveReason } from "../lib/api.ts";
 import { minimalChanges } from "../lib/textdiff.ts";
 import { criticField } from "./critic.ts";
+import { docLang } from "./langFacet.ts";
 
 /** Leave this transaction as it is (page actions, remote updates, mirroring). */
 export const bypass = Annotation.define<boolean>();
@@ -54,7 +55,7 @@ export function suggestingFilter(host: SuggestHost) {
     let cursor = tr.newSelection.main.head;
     for (let k = edits.length - 1; k >= 0; k--) {
       const e = edits[k];
-      const r = suggestEdit(text, e.from, e.to, e.insert, { author: host.author(), direction });
+      const r = suggestEdit(text, e.from, e.to, e.insert, { author: host.author(), direction, lang: tr.startState.facet(docLang) });
       text = r.text;
       cursor = r.cursor;
     }

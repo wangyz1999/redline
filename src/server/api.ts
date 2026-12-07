@@ -12,9 +12,16 @@
  *   GET    /api/events?path=                    server-sent events: "doc" (Doc), "history", "missing"
  *   GET    /api/history?path=                   { entries: HistoryEntry[] } newest first
  *   GET    /api/history/entry?path=&id=         { entry, text }
+ *   GET    /api/asset?doc=&ref=                 an image the document includes (relative to it,
+ *                                              or for LaTeX to its project and graphics path)
+ *   POST   /api/asset?doc=&name=   <bytes>      save a pasted image under images/ { ref }
+ *   GET    /api/tex/project?path=               TexProject: root, macros, labels, bibliography
+ *   POST   /api/tex/compile?path=&mode=         CompileResult (mode: clean | tracked)
+ *   GET    /api/tex/pdf?path=&mode=             the last PDF built
  *
  * Paths are absolute. Text crosses the API with LF line breaks and no BOM; a file that had
- * CRLF or a BOM gets them back when written. Only markdown and text files are served, and
+ * CRLF or a BOM gets them back when written. Only markdown, LaTeX and text files are
+ * served as documents, images only through /api/asset, and
  * only to requests addressed to localhost, so a web page elsewhere cannot reach the API
  * through DNS rebinding.
  */
@@ -22,7 +29,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
-import { docStats } from "../core/index.js";
+import { docStats, langOf } from "../core/index.js";
+import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset } from "./tex.js";
 import {
   HOME,
   fileKey,
@@ -36,7 +44,7 @@ import {
 } from "./store.js";
 
 export const VERSION = "0.1.0";
-const EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".txt"]);
+const EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".txt", ".tex"]);
 
 export interface Doc {
   path: string;
@@ -103,7 +111,13 @@ function checkPath(p: string | null | undefined): string {
   return abs;
 }
 
-async function readBody(req: IncomingMessage): Promise<any> {
+function checkTex(p: string | null | undefined): string {
+  const abs = checkPath(p);
+  if (langOf(abs) !== "latex") throw new HttpError(415, "only .tex files have a LaTeX project");
+  return abs;
+}
+
+async function readBytes(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -111,6 +125,11 @@ async function readBody(req: IncomingMessage): Promise<any> {
     if (size > 20 * 1024 * 1024) throw new HttpError(413, "body too large");
     chunks.push(chunk as Buffer);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  const chunks = [await readBytes(req)];
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
   } catch {
@@ -197,7 +216,7 @@ export function createApi(options: ApiOptions = {}) {
         };
         try {
           const { text } = await readRaw(r.path);
-          const s = docStats(text);
+          const s = docStats(text, {}, langOf(r.path));
           return { ...base, exists: true, pending: s.pending, comments: s.comments, chars: s.clean.chars };
         } catch {
           return { ...base, exists: false, pending: 0, comments: 0, chars: 0 };
@@ -300,6 +319,54 @@ export function createApi(options: ApiOptions = {}) {
         const text = entry ? await readVersion(file, id) : null;
         if (!entry || text === null) throw new HttpError(404, `no version ${id}`);
         return send(res, 200, { entry, text });
+      }
+
+      case "GET /api/asset": {
+        const doc = checkPath(q("doc"));
+        const ref = q("ref");
+        if (!ref) throw new HttpError(400, "ref is required");
+        const file = await resolveAsset(doc, ref);
+        if (!file) throw new HttpError(404, `no image ${ref}`);
+        const type = IMAGE_TYPES[path.extname(file).toLowerCase()];
+        if (!type) throw new HttpError(415, "not an image");
+        const data = await readFile(file);
+        res.writeHead(200, { "content-type": type, "cache-control": "no-cache", "x-content-type-options": "nosniff" });
+        res.end(data);
+        return;
+      }
+
+      case "POST /api/asset": {
+        const doc = checkPath(q("doc"));
+        const name = q("name") ?? "image.png";
+        const ref = await saveAsset(doc, name, await readBytes(req)).catch((err: Error) => {
+          throw new HttpError(400, err.message);
+        });
+        return send(res, 200, { ref });
+      }
+
+      case "GET /api/tex/project": {
+        const file = checkTex(q("path"));
+        return send(res, 200, await readProject(file));
+      }
+
+      case "POST /api/tex/compile": {
+        const file = checkTex(q("path"));
+        const mode = q("mode") === "tracked" ? "tracked" : "clean";
+        try {
+          return send(res, 200, await compileTex(file, mode));
+        } catch (err) {
+          throw new HttpError(422, err instanceof Error ? err.message : String(err));
+        }
+      }
+
+      case "GET /api/tex/pdf": {
+        const file = checkTex(q("path"));
+        const pdf = await builtPdf(file, q("mode") === "tracked" ? "tracked" : "clean");
+        if (!pdf) throw new HttpError(404, "no PDF built yet");
+        const data = await readFile(pdf);
+        res.writeHead(200, { "content-type": "application/pdf", "cache-control": "no-store", "content-length": data.length });
+        res.end(data);
+        return;
       }
 
       default:

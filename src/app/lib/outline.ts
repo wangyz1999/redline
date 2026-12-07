@@ -1,4 +1,4 @@
-import { cleanText, isSuggestion, type DocStats, type Parsed } from "../../core/index.ts";
+import { amount, cleanText, harvestMacros, isSuggestion, scanTex, texHeadings, texTitle, type DocStats, type Lang, type Parsed } from "../../core/index.ts";
 import { threadOf } from "./changes.ts";
 
 export interface OutlineItem {
@@ -25,12 +25,34 @@ export function plainTitle(line: string): string {
     .trim();
 }
 
-export function buildOutline(text: string, parsed: Parsed, stats: DocStats | null): OutlineItem[] {
-  const heads: { level: number; line: number; from: number; title: string }[] = [];
+/** Headings of a LaTeX file: sectioning commands, titles as they print. */
+function texHeads(text: string, parsed: Parsed): { level: number; line: number; from: number; title: string }[] {
+  const cut = text.search(/\\begin\s*\{document\}/);
+  const macros = harvestMacros(cut < 0 ? text : text.slice(0, cut));
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  const lineOf = (pos: number) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  return texHeadings(scanTex(text, parsed, macros)).map((h) => {
+    const k = lineOf(h.start);
+    return { level: h.level, line: k + 1, from: starts[k], title: texTitle(h.title.text, macros) || "(untitled)" };
+  });
+}
+
+export function buildOutline(text: string, parsed: Parsed, stats: DocStats | null, lang: Lang = "markdown"): OutlineItem[] {
+  const heads: { level: number; line: number; from: number; title: string }[] = lang === "latex" ? texHeads(text, parsed) : [];
   let fence: string | null = null;
   let pos = 0;
   const lines = text.split("\n");
-  lines.forEach((l, k) => {
+  if (lang !== "latex") lines.forEach((l, k) => {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(l);
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
@@ -57,7 +79,7 @@ export function buildOutline(text: string, parsed: Parsed, stats: DocStats | nul
       end,
       pending: inside.filter(isSuggestion).length,
       comments: inside.filter((c) => c.kind === "highlight" || c.kind === "comment" || (isSuggestion(c) && threadOf(c).length > 0)).length,
-      budget: s ? { counted: s.counted.chars, limit: stats!.config.limit, over: s.over } : null,
+      budget: s ? { counted: amount(s.counted, stats!.config.unit), limit: stats!.config.limit, over: s.over } : null,
     };
   });
 }

@@ -1577,6 +1577,391 @@ textarea.rl-input {
   }
 }
 
+/* ---------------------------------------------------------------- LaTeX live preview */
+
+/* Blocks drawn collapsed: the preamble, the end of the document, comment runs, front matter */
+.cm-lp-preamble,
+.cm-lp-frontmatter,
+.cm-lp-commentrun,
+.cm-lp-texend {
+  margin: 0.2em 0 0.6em;
+  padding: 0.55em 0.9em;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  font: 500 12px/1.55 var(--ui-font);
+  color: var(--fg-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.cm-lp-preamble:hover,
+.cm-lp-frontmatter:hover,
+.cm-lp-commentrun:hover,
+.cm-lp-texend:hover {
+  border-color: var(--fg-subtle);
+  color: var(--fg);
+}
+.cm-lp-preamble {
+  padding: 0.9em 1em 0.6em;
+}
+.cm-lp-pre-title {
+  margin-bottom: 0.45em;
+  font: 650 calc(var(--reading-size) * 1.35) / 1.25 var(--reading-font);
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  text-align: center;
+}
+.cm-lp-pre-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.cm-lp-pre-k {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.cm-lp-pre-open {
+  margin-left: auto;
+  color: var(--accent);
+}
+.cm-lp-cm-first {
+  margin-left: 10px;
+  font-family: var(--editor-font);
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+.cm-lp-texend {
+  padding: 0.3em 0.9em;
+  text-align: center;
+}
+.cm-lp-frontmatter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 14px;
+}
+.cm-lp-fm-row {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.cm-lp-fm-k {
+  margin-right: 5px;
+  color: var(--fg-subtle);
+}
+/* opened blocks read as source */
+.cm-lp-texsrc-line {
+  font-family: var(--editor-font);
+  font-size: 0.78em;
+  line-height: 1.6;
+  color: var(--fg-muted);
+}
+.cm-lp-texclose {
+  margin-left: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font: 500 10.5px/1.5 var(--ui-font);
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* LaTeX syntax that stays visible: tinted while the cursor is in it, dim otherwise */
+.cm-lp-texsrc,
+.cm-lp-texcmd {
+  font-family: var(--editor-font);
+  font-size: 0.8em;
+  color: var(--fg-subtle);
+}
+.cm-lp-texlayout {
+  font-family: var(--editor-font);
+  font-size: 0.74em;
+  color: var(--fg-subtle);
+  opacity: 0.75;
+}
+.cm-lp-texcomment,
+.cm-lp-texcomment-line {
+  font-family: var(--editor-font);
+  font-size: 0.78em;
+  color: var(--fg-subtle);
+  font-style: italic;
+}
+.cm-lp-texcode {
+  white-space: pre-wrap;
+}
+
+/* \begin and \end lines: short rows with a label or nothing */
+.cm-lp-envline {
+  font: 600 10.5px/1.7 var(--ui-font);
+  letter-spacing: 0.04em;
+  color: var(--fg-subtle);
+}
+.cm-lp-envline.is-end {
+  line-height: 0.9;
+}
+/* lines of only labels or only layout commands: thin rows */
+.cm-lp-labelline,
+.cm-lp-quietline {
+  line-height: 1.1;
+  font-size: 0.9em;
+}
+.cm-lp-envlabel,
+.cm-lp-floatlabel {
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.cm-lp-abstract-head {
+  text-align: center;
+}
+.cm-lp-abstract-label {
+  font: 700 calc(var(--reading-size) * 0.85) / 1.6 var(--reading-font);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--fg);
+}
+.cm-lp-abstract {
+  padding: 0 2.2em !important;
+  font-size: 0.94em;
+}
+.cm-lp-float {
+  border-left: 2px solid var(--line);
+  padding-left: 0.9em !important;
+}
+.cm-lp-float-first {
+  margin-top: 0.3em;
+}
+.cm-lp-theoremlabel {
+  font: 700 var(--reading-size) / 1.6 var(--reading-font);
+  letter-spacing: 0;
+  color: var(--fg);
+}
+.cm-lp-theorem {
+  font-style: italic;
+}
+.cm-lp-runin {
+  margin-right: 0.3em;
+}
+.cm-lp-secnum {
+  margin-right: 0.6em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+.cm-lp-licont {
+  text-indent: 0 !important;
+}
+.cm-lp-li-0.cm-lp-licont {
+  padding-left: 1.5em !important;
+}
+.cm-lp-li-1.cm-lp-licont {
+  padding-left: 3em !important;
+}
+.cm-lp-li-2.cm-lp-licont {
+  padding-left: 4.5em !important;
+}
+.cm-lp-itemlabel {
+  font-weight: 700;
+  text-indent: 0;
+}
+
+/* text styles LaTeX has beyond markdown's */
+.cm-lp-sc {
+  font-variant: small-caps;
+  letter-spacing: 0.02em;
+}
+.cm-lp-underline {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cm-lp-sf {
+  font-family: var(--ui-font);
+  font-size: 0.94em;
+}
+.cm-lp-colorbox {
+  border-radius: 3px;
+  padding: 0 0.15em;
+}
+
+/* citations and references read as the PDF prints them */
+.cm-lp-cite,
+.cm-lp-ref {
+  color: var(--accent);
+  cursor: default;
+  border-radius: 3px;
+}
+.cm-lp-cite:hover,
+.cm-lp-ref:hover {
+  background: var(--accent-soft);
+}
+.cm-lp-cite.is-missing,
+.cm-lp-ref.is-missing {
+  color: var(--err);
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+.cm-lp-labeltag {
+  display: inline-block;
+  margin: 0 0.15em;
+  padding: 0 0.35em;
+  border-radius: 4px;
+  font: 600 0.62em/1.5 var(--ui-font);
+  vertical-align: 0.2em;
+  color: var(--fg-subtle);
+  background: var(--hover);
+  cursor: default;
+}
+.cm-lp-fnmark {
+  font-size: 0.68em;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--accent);
+}
+.cm-lp-footnote {
+  font-size: 0.86em;
+  color: var(--fg-muted);
+  background: var(--hover);
+  border-radius: 3px;
+  padding: 0.05em 0.25em;
+}
+.cm-lp-caption {
+  font-size: 0.92em;
+}
+.cm-lp-caplabel {
+  margin-right: 0.35em;
+  font-weight: 700;
+}
+.cm-lp-inputchip,
+.cm-lp-maketitle,
+.cm-lp-appendixchip,
+.cm-lp-bibchip {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font: 500 11.5px/1.6 var(--ui-font);
+  color: var(--fg-muted);
+  background: var(--surface);
+  cursor: default;
+  user-select: none;
+}
+.cm-lp-inputchip {
+  color: var(--accent);
+  cursor: pointer;
+}
+.cm-lp-inputchip:hover {
+  border-color: var(--accent);
+}
+.cm-lp-macro {
+  color: inherit;
+}
+.cm-lp-texchar {
+  color: inherit;
+}
+.cm-lp-texbreak {
+  margin: 0 0.15em;
+  font-size: 0.75em;
+  color: var(--fg-subtle);
+}
+.cm-lp-nbsp {
+  white-space: pre;
+}
+
+/* equations: the number at the right, as LaTeX prints it */
+.cm-lp-math-block,
+.cm-lp-math-display {
+  position: relative;
+}
+.cm-lp-eqtag {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--reading-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+/* figures (PDF figures drawn by pdf.js) */
+.cm-lp-teximage.is-block {
+  display: block;
+  margin: 0.2em auto;
+  text-align: center;
+}
+.cm-lp-teximage.is-block img {
+  margin: 0 auto;
+}
+.cm-lp-image.is-loading {
+  min-width: 8em;
+  min-height: 4em;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.cm-lp-image.is-missing {
+  padding: 0.3em 0.7em;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  font: 500 11.5px/1.5 var(--ui-font);
+  color: var(--fg-subtle);
+}
+
+/* tables drawn from their tabular */
+.cm-lp-textable-wrap {
+  position: relative;
+  margin: 0.4em 0;
+  padding: 0.3em 0;
+  overflow-x: auto;
+  cursor: pointer;
+}
+.cm-lp-textable {
+  margin: 0 auto;
+  border-collapse: collapse;
+  font-size: 0.86em;
+  line-height: 1.45;
+  border-top: 1.5px solid var(--fg-muted);
+  border-bottom: 1.5px solid var(--fg-muted);
+}
+.cm-lp-textable td {
+  padding: 0.28em 0.75em;
+  vertical-align: top;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.cm-lp-textable tr.rule-above td {
+  border-top: 1px solid var(--fg-subtle);
+}
+.cm-lp-table-edit {
+  position: absolute;
+  top: -1.3em;
+  right: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font: 500 10.5px/1.5 var(--ui-font);
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cm-lp-textable-wrap:hover .cm-lp-table-edit {
+  opacity: 1;
+}
+
+/* the PDF pane */
+.rl-pdferr {
+  padding: 2px 0;
+  border-radius: 4px;
+}
+.rl-pdferr:hover {
+  background: var(--hover);
+}
+
 }
 
 @media (prefers-reduced-motion: reduce) {

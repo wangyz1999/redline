@@ -11,6 +11,8 @@
  * tests share one implementation and CodeMirror positions line up with it directly.
  */
 
+import type { Lang } from "./lang.js";
+
 export type ChangeKind = "insert" | "delete" | "replace" | "highlight" | "comment";
 
 export interface Note {
@@ -142,10 +144,35 @@ function codeSpanEnd(src: string, i: number): number {
   }
 }
 
-export function parse(src: string): Parsed {
+const VERBATIM_BEGIN = /^\\begin\{(verbatim\*?|Verbatim\*?|lstlisting|minted|comment)\}/;
+
+/** End of the LaTeX verbatim construct at `i` (`\verb|..|` or a verbatim environment), or -1. */
+function texVerbatimEnd(src: string, i: number): number {
+  if (src.startsWith("\\verb", i) && !/[a-zA-Z]/.test(src[i + 5] ?? "")) {
+    let k = i + 5;
+    if (src[k] === "*") k++;
+    const delim = src[k];
+    if (!delim || /\s/.test(delim)) return -1;
+    const close = src.indexOf(delim, k + 1);
+    const nl = src.indexOf("\n", k + 1);
+    return close < 0 || (nl >= 0 && nl < close) ? -1 : close + 1;
+  }
+  const m = VERBATIM_BEGIN.exec(src.slice(i, i + 40));
+  if (!m) return -1;
+  const end = src.indexOf(`\\end{${m[1]}}`, i + m[0].length);
+  return end < 0 ? src.length : end + m[1].length + 6;
+}
+
+/**
+ * Find every change in a CriticMarkup source. In markdown, markup inside code spans and
+ * fenced code is literal; in LaTeX, inside `\verb` and verbatim environments (a backtick
+ * there opens a quotation mark, so it is ordinary text).
+ */
+export function parse(src: string, lang: Lang = "markdown"): Parsed {
   const starts = lineStarts(src);
   const segments: Segment[] = [];
   const changes: Change[] = [];
+  const md = lang === "markdown";
   let textStart = 0;
   let fence: string | null = null;
   let i = 0;
@@ -156,7 +183,14 @@ export function parse(src: string): Parsed {
 
   while (i < src.length) {
     const atLineStart = i === 0 || src.charCodeAt(i - 1) === 10;
-    if (atLineStart) {
+    if (!md && src[i] === "\\") {
+      const end = texVerbatimEnd(src, i);
+      if (end > i) {
+        i = end;
+        continue;
+      }
+    }
+    if (md && atLineStart) {
       const lineEnd = src.indexOf("\n", i) < 0 ? src.length : src.indexOf("\n", i);
       const m = FENCE.exec(src.slice(i, lineEnd));
       if (fence) {
@@ -171,7 +205,7 @@ export function parse(src: string): Parsed {
       }
     }
     const ch = src[i];
-    if (ch === "`") {
+    if (md && ch === "`") {
       const end = codeSpanEnd(src, i);
       i = end < 0 ? i + runLength(src, i, "`") : end;
       continue;
@@ -277,25 +311,25 @@ export function resolve(src: string, decide: (c: Change) => Decision, parsed = p
 }
 
 /** Accept suggestions by id (all suggestions when `ids` is omitted); comments stay. */
-export function accept(src: string, ids?: Iterable<number>): string {
+export function accept(src: string, ids?: Iterable<number>, lang: Lang = "markdown"): string {
   const set = ids ? new Set(ids) : null;
-  return resolve(src, (c) => (set ? (set.has(c.id) ? "accept" : "keep") : isSuggestion(c) ? "accept" : "keep"));
+  return resolve(src, (c) => (set ? (set.has(c.id) ? "accept" : "keep") : isSuggestion(c) ? "accept" : "keep"), parse(src, lang));
 }
 
 /** Reject suggestions by id (all suggestions when `ids` is omitted); comments stay. */
-export function reject(src: string, ids?: Iterable<number>): string {
+export function reject(src: string, ids?: Iterable<number>, lang: Lang = "markdown"): string {
   const set = ids ? new Set(ids) : null;
-  return resolve(src, (c) => (set ? (set.has(c.id) ? "reject" : "keep") : isSuggestion(c) ? "reject" : "keep"));
+  return resolve(src, (c) => (set ? (set.has(c.id) ? "reject" : "keep") : isSuggestion(c) ? "reject" : "keep"), parse(src, lang));
 }
 
 /** The text with every suggestion accepted and every comment and highlight removed. */
-export function cleanText(src: string): string {
-  return resolve(src, () => "accept");
+export function cleanText(src: string, lang: Lang = "markdown"): string {
+  return resolve(src, () => "accept", parse(src, lang));
 }
 
 /** The text with every suggestion rejected and every comment and highlight removed. */
-export function originalText(src: string): string {
-  return resolve(src, () => "reject");
+export function originalText(src: string, lang: Lang = "markdown"): string {
+  return resolve(src, () => "reject", parse(src, lang));
 }
 
 /** Characters a change adds when accepted (negative when it shortens the text). */
@@ -319,8 +353,8 @@ export function changeAt(parsed: Parsed, from: number, to = from): Change | unde
  * An empty range leaves a standalone comment. A range touching existing markup replies
  * to that change instead, since CriticMarkup cannot nest.
  */
-export function addComment(src: string, from: number, to: number, text: string, author?: string): string {
-  const parsed = parse(src);
+export function addComment(src: string, from: number, to: number, text: string, author?: string, lang: Lang = "markdown"): string {
+  const parsed = parse(src, lang);
   const hit = changeAt(parsed, from, to);
   if (hit) return reply(src, hit.id, text, author, parsed);
   while (from < to && /\s/.test(src[from])) from++;

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark" | "system";
 export type Mode = "editing" | "suggesting";
-export type View = "document" | "split" | "markdown";
+export type View = "document" | "split" | "markdown" | "pdf";
 export type DocMode = "markup" | "final" | "original";
 export type LeftTab = "outline" | "files" | "history";
 export type RightTab = "review" | "budget";

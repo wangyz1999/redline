@@ -39,6 +39,28 @@ const SLASH_ITEMS: { id: string; label: string; hint: string; icon: typeof I.hea
   { id: "hr", label: "Divider", hint: "---", icon: I.grip, keys: "divider rule hr line", insert: "---\n", caret: 4 },
 ];
 
+const env = (name: string, body = "", extra = "") => {
+  const open = `\\begin{${name}}${extra}\n`;
+  return { insert: `${open}${body}\n\\end{${name}}`, caret: open.length + body.length };
+};
+
+/** The slash menu of a LaTeX file: sectioning commands and environments. */
+const TEX_SLASH_ITEMS: typeof SLASH_ITEMS = [
+  { id: "h1", label: "Section", hint: "\\section", icon: I.heading, keys: "h1 section heading title", insert: "\\section{}", caret: 9 },
+  { id: "h2", label: "Subsection", hint: "\\subsection", icon: I.heading, keys: "h2 subsection heading", insert: "\\subsection{}", caret: 12 },
+  { id: "h3", label: "Subsubsection", hint: "\\subsubsection", icon: I.heading, keys: "h3 subsubsection heading", insert: "\\subsubsection{}", caret: 15 },
+  { id: "h4", label: "Paragraph heading", hint: "\\paragraph", icon: I.heading, keys: "h4 paragraph runin heading", insert: "\\paragraph{}", caret: 11 },
+  { id: "ul", label: "Bulleted list", hint: "itemize", icon: I.ul, keys: "bullet list ul itemize unordered", ...env("itemize", "  \\item ") },
+  { id: "ol", label: "Numbered list", hint: "enumerate", icon: I.ol, keys: "numbered list ol enumerate ordered", ...env("enumerate", "  \\item ") },
+  { id: "quote", label: "Quote", hint: "quote", icon: I.quote, keys: "quote blockquote", ...env("quote") },
+  { id: "math", label: "Equation", hint: "equation", icon: I.math, keys: "math equation latex tex display", ...env("equation") },
+  { id: "align", label: "Aligned equations", hint: "align", icon: I.math, keys: "math align equations multiline", ...env("align", "  a &= b \\\\\n  c &= d") },
+  { id: "figure", label: "Figure", hint: "figure", icon: I.image, keys: "figure image graphics picture", insert: "\\begin{figure}[t]\n  \\centering\n  \\includegraphics[width=\\linewidth]{}\n  \\caption{}\n  \\label{fig:}\n\\end{figure}", caret: -1 },
+  { id: "table", label: "Table", hint: "rows × cols", icon: I.table, keys: "table tabular grid" },
+  { id: "code", label: "Verbatim", hint: "verbatim", icon: I.code, keys: "code verbatim pre listing", ...env("verbatim") },
+];
+for (const it of TEX_SLASH_ITEMS) if (it.caret === -1) it.caret = it.insert!.indexOf("]{}") + 2;
+
 export function DocOverlays({
   view,
   parsed,
@@ -200,7 +222,7 @@ export function DocOverlays({
   }, [state, sel.head, sel.empty, enabled, suggesting, view]);
 
   const slashItems = useMemo(
-    () => (slash ? SLASH_ITEMS.filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
+    () => (slash ? (controller.lang === "latex" ? TEX_SLASH_ITEMS : SLASH_ITEMS).filter((it) => !slash.query || it.keys.includes(slash.query) || it.label.toLowerCase().includes(slash.query)) : []),
     [slash],
   );
 
@@ -359,7 +381,7 @@ export function DocOverlays({
           <span className="mx-0.5 h-4 w-px bg-line" />
           <IconButton icon={I.bold} label="Bold" kbd={`${MOD}+B`} small onClick={() => fmt("bold")} />
           <IconButton icon={I.italic} label="Italic" kbd={`${MOD}+I`} small onClick={() => fmt("italic")} />
-          <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => fmt("strike")} />
+          {controller.lang !== "latex" && <IconButton icon={I.strike} label="Strikethrough" kbd={`${MOD}+Shift+X`} small onClick={() => fmt("strike")} />}
           <IconButton icon={I.code} label="Inline code" kbd={`${MOD}+E`} small onClick={() => fmt("code")} />
           <IconButton icon={I.link} label="Link" kbd={`${MOD}+K`} small onClick={() => openPrompt("link")} />
           <IconButton icon={I.palette} label="Text color" small onClick={() => openPrompt("color")} />

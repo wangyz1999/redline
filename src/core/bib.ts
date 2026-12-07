@@ -1,0 +1,177 @@
+/**
+ * BibTeX, just enough to label citations the way an author-year style prints them:
+ * `\citet{wang2025}` reads "Wang et al. (2025)" and `\citep` "(Wang et al., 2025)".
+ */
+import { texTitle } from "./texrender.js";
+
+export interface BibEntry {
+  key: string;
+  type: string;
+  /** Last names (or the organization) of the authors, else of the editors. */
+  authors: string[];
+  year: string;
+  title: string;
+}
+
+/** Read the value of a field at `i`: `{..}`, `".."`, a number, or a string macro; joined with `#`. */
+function readValue(src: string, i: number): { value: string; end: number } {
+  let value = "";
+  for (;;) {
+    while (/\s/.test(src[i] ?? "")) i++;
+    const ch = src[i];
+    if (ch === "{") {
+      let depth = 0;
+      let k = i;
+      for (; k < src.length; k++) {
+        if (src[k] === "\\") {
+          k++;
+          continue;
+        }
+        if (src[k] === "{") depth++;
+        else if (src[k] === "}" && --depth === 0) break;
+      }
+      value += src.slice(i + 1, k);
+      i = k + 1;
+    } else if (ch === '"') {
+      let depth = 0;
+      let k = i + 1;
+      for (; k < src.length; k++) {
+        if (src[k] === "\\") {
+          k++;
+          continue;
+        }
+        if (src[k] === "{") depth++;
+        else if (src[k] === "}") depth--;
+        else if (src[k] === '"' && depth === 0) break;
+      }
+      value += src.slice(i + 1, k);
+      i = k + 1;
+    } else {
+      const m = /^[^,}#\s]+/.exec(src.slice(i));
+      if (!m) break;
+      value += m[0];
+      i += m[0].length;
+    }
+    while (/\s/.test(src[i] ?? "")) i++;
+    if (src[i] !== "#") break;
+    i++;
+  }
+  return { value, end: i };
+}
+
+const plain = (s: string) => texTitle(s).replace(/[{}]/g, "").trim();
+
+/** Last name of one BibTeX name ("Last, First", "First von Last", "{Org Name}"). */
+function lastName(name: string): string {
+  const n = name.trim();
+  if (/^\{[^{}]*\}$/.test(n)) return plain(n);
+  if (n.includes(",")) return plain(n.split(",")[0]);
+  // split on spaces outside braces
+  const words: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of n) {
+    if (ch === "{") depth++;
+    if (ch === "}") depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) words.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur) words.push(cur);
+  if (!words.length) return "";
+  // "von" particles stay with the last name
+  let k = words.length - 1;
+  while (k > 0 && /^[a-z]/.test(words[k - 1])) k--;
+  return plain(words.slice(k).join(" "));
+}
+
+function splitNames(field: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let last = 0;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] === "{") depth++;
+    else if (field[i] === "}") depth--;
+    else if (depth === 0 && /^\s+and\s+/i.test(field.slice(i)) && /\s/.test(field[i])) {
+      const m = /^\s+and\s+/i.exec(field.slice(i))!;
+      out.push(field.slice(last, i));
+      i += m[0].length - 1;
+      last = i + 1;
+    }
+  }
+  out.push(field.slice(last));
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+export function parseBib(src: string): Record<string, BibEntry> {
+  const out: Record<string, BibEntry> = {};
+  const re = /@(\w+)\s*[({]\s*([^,\s]+)\s*,/g;
+  for (const m of src.matchAll(re)) {
+    const type = m[1].toLowerCase();
+    if (type === "string" || type === "comment" || type === "preamble") continue;
+    const key = m[2];
+    const fields: Record<string, string> = {};
+    let i = m.index! + m[0].length;
+    for (;;) {
+      while (/[\s,]/.test(src[i] ?? "")) i++;
+      if (i >= src.length || src[i] === "}" || src[i] === ")" || src[i] === "@") break;
+      const f = /^([\w-]+)\s*=\s*/.exec(src.slice(i));
+      if (!f) break;
+      i += f[0].length;
+      const { value, end } = readValue(src, i);
+      fields[f[1].toLowerCase()] = value;
+      i = end;
+    }
+    const people = fields.author ?? fields.editor ?? "";
+    const year = (fields.year ?? fields.date ?? "").match(/\d{4}/)?.[0] ?? "";
+    out[key] = { key, type, authors: splitNames(people).map(lastName).filter(Boolean), year, title: plain(fields.title ?? "") };
+  }
+  return out;
+}
+
+/** "Wang", "Wang and Lee", "Wang et al." */
+export function authorLabel(e: BibEntry): string {
+  const a = e.authors.filter((x) => x.toLowerCase() !== "others");
+  if (!a.length) return e.title ? e.title.split(/\s+/).slice(0, 3).join(" ") : e.key;
+  if (a.length === 1) return e.authors.length > 1 ? `${a[0]} et al.` : a[0];
+  if (a.length === 2 && e.authors.length === 2) return `${a[0]} and ${a[1]}`;
+  return `${a[0]} et al.`;
+}
+
+/** How a citation command prints its keys, given the entries known (unknown keys print as `?key`). */
+export function citeLabel(cmd: string, keys: string[], bib: Record<string, BibEntry>): { text: string; missing: string[] } {
+  const missing = keys.filter((k) => !bib[k]);
+  const one = (k: string, form: "t" | "p" | "author" | "year") => {
+    const e = bib[k];
+    if (!e) return `?${k}`;
+    const who = authorLabel(e);
+    const year = e.year || "n.d.";
+    if (form === "author") return who;
+    if (form === "year") return year;
+    return form === "t" ? `${who} (${year})` : `${who}, ${year}`;
+  };
+  let text: string;
+  switch (cmd) {
+    case "citet":
+    case "textcite":
+      text = keys.map((k) => one(k, "t")).join("; ");
+      break;
+    case "citeauthor":
+      text = keys.map((k) => one(k, "author")).join("; ");
+      break;
+    case "citeyear":
+      text = keys.map((k) => one(k, "year")).join(", ");
+      break;
+    case "citeyearpar":
+      text = `(${keys.map((k) => one(k, "year")).join(", ")})`;
+      break;
+    case "citealp":
+    case "citealt":
+      text = keys.map((k) => one(k, "p")).join("; ");
+      break;
+    default:
+      text = `(${keys.map((k) => one(k, "p")).join("; ")})`;
+  }
+  return { text, missing };
+}

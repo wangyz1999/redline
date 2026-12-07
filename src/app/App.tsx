@@ -1,11 +1,12 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { cleanText, diffToCritic, docStats, hasLegacyMarkup, isSuggestion, originalText, parse, type Change } from "../core/index.ts";
+import { amount, cleanText, diffToCritic, docStats, hasLegacyMarkup, isSuggestion, langOf, originalText, parse, type Change } from "../core/index.ts";
 import { Banner, Toasts, VersionBanner, Welcome } from "./components/Chrome.tsx";
 import { ExportDialog, HelpDialog, SettingsDialog } from "./components/Dialogs.tsx";
 import { DocOverlays } from "./components/DocOverlays.tsx";
 import { EditorToolbar } from "./components/EditorToolbar.tsx";
 import { LeftPanel } from "./components/LeftPanel.tsx";
+import { PdfPane } from "./components/PdfPane.tsx";
 import { feedItems, type CardContext, type FeedFilter } from "./components/ReviewFeed.tsx";
 import { RightPanel } from "./components/RightPanel.tsx";
 import { TopBar } from "./components/TopBar.tsx";
@@ -122,10 +123,11 @@ export function App() {
 
   // ---- derived document state
   const text = useDeferredValue(doc.text);
-  const parsed = useMemo(() => parse(text), [text]);
-  const stats = useMemo(() => (doc.path ? docStats(text) : null), [text, doc.path]);
-  const outline = useMemo<OutlineItem[]>(() => buildOutline(text, parsed, stats), [text, parsed, stats]);
-  const legacy = useMemo(() => hasLegacyMarkup(text), [text]);
+  const lang = langOf(doc.path);
+  const parsed = useMemo(() => parse(text, lang), [text, lang]);
+  const stats = useMemo(() => (doc.path ? docStats(text, {}, lang) : null), [text, doc.path, lang]);
+  const outline = useMemo<OutlineItem[]>(() => buildOutline(text, parsed, stats, lang), [text, parsed, stats, lang]);
+  const legacy = useMemo(() => lang === "markdown" && hasLegacyMarkup(text), [text, lang]);
   const pending = parsed.changes.filter(isSuggestion).length;
   const comments = parsed.changes.filter((c) => isFeedItem(c) && !isSuggestion(c)).length;
 
@@ -161,17 +163,18 @@ export function App() {
         controller.setActive(id);
       }),
       controller.on("openBudget", () => showPanelRight("budget")),
+      controller.on("openFile", ({ path }) => void openFile(path)),
     ];
     return () => offs.forEach((off) => off());
-  }, [showPanelRight]);
+  }, [showPanelRight, openFile]);
 
   // ---- previews: Final / Original / a history version
   const previewText = useMemo(() => {
-    if (version) return version.compare ? diffToCritic(cleanText(version.text), cleanText(text)) : version.text;
-    if (settings.docMode === "final") return cleanText(text);
-    if (settings.docMode === "original") return originalText(text);
+    if (version) return version.compare ? diffToCritic(cleanText(version.text, lang), cleanText(text, lang)) : version.text;
+    if (settings.docMode === "final") return cleanText(text, lang);
+    if (settings.docMode === "original") return originalText(text, lang);
     return null;
-  }, [version, settings.docMode, text]);
+  }, [version, settings.docMode, text, lang]);
   useEffect(() => {
     if (previewText !== null) controller.showPreview(previewText);
   }, [previewText]);
@@ -184,6 +187,7 @@ export function App() {
   // ---- scroll spy for the outline
   useEffect(() => {
     const view = settings.view === "markdown" ? controller.srcView : previewing ? controller.previewView : controller.docView;
+    if (!view.dom.isConnected) return;
     const onScroll = () => {
       const top = view.scrollDOM.getBoundingClientRect().top;
       const block = view.lineBlockAtHeight(top - view.documentTop + 72);
@@ -234,9 +238,10 @@ export function App() {
         set({ mode: settings.mode === "editing" ? "suggesting" : "editing" });
         return;
       }
-      if (e.altKey && !mod && ["1", "2", "3"].includes(e.key)) {
+      if (e.altKey && !mod && ["1", "2", "3", "4"].includes(e.key)) {
+        if (e.key === "4" && langOf(controller.getSnapshot().path) !== "latex") return;
         e.preventDefault();
-        set({ view: (["document", "split", "markdown"] as const)[Number(e.key) - 1] });
+        set({ view: (["document", "split", "markdown", "pdf"] as const)[Number(e.key) - 1] });
         return;
       }
       if (mod && k === "s") {
@@ -288,8 +293,10 @@ export function App() {
       eol: stats?.config.eol ?? "lf",
       stats,
       sectionOf: (c: Change) => {
-        const s = stats?.sections.find((x) => c.start >= x.start && c.start < x.end) ?? stats?.sections.find((x) => c.start < x.start);
-        return s ? { title: s.title, counted: s.counted.chars } : null;
+        // the innermost section holding the change (a LaTeX abstract sits inside the front matter)
+        const holding = (stats?.sections ?? []).filter((x) => c.start >= x.start && c.start < x.end).sort((a, b) => a.end - a.start - (b.end - b.start));
+        const s = holding[0] ?? stats?.sections.find((x) => c.start < x.start);
+        return s ? { title: s.title, counted: amount(s.counted, stats!.config.unit) } : null;
       },
     }),
     [text, me, stats],
@@ -320,6 +327,19 @@ export function App() {
     const at = d.line(Math.max(1, Math.min(line, d.lines))).from;
     controller.jumpTo(at);
   }, []);
+
+  /** A compile error: its line here, or the file it is in (opened at that line). */
+  const jumpToError = useCallback(
+    async (file: string, line: number) => {
+      const here = controller.getSnapshot().path;
+      if (here && file.replace(/\\/g, "/").toLowerCase() !== here.replace(/\\/g, "/").toLowerCase()) {
+        const ok = await controller.open(file);
+        if (!ok) return;
+      }
+      requestAnimationFrame(() => jumpToLine(line));
+    },
+    [jumpToLine],
+  );
 
   const target = useCallback(() => {
     const src = controller.srcView;
@@ -362,10 +382,12 @@ export function App() {
     window.addEventListener("pointerup", up);
   };
 
-  const view = settings.view;
+  // the PDF view is for LaTeX files; a markdown file shows the document instead
+  const view = settings.view === "pdf" && lang !== "latex" ? "document" : settings.view;
   const hasFile = !!doc.path && doc.status !== "error";
   const showDoc = view !== "markdown";
-  const showSrc = view !== "document";
+  const showSrc = view === "split" || view === "markdown";
+  const sideBySide = view === "split" || view === "pdf";
 
   const left = (
     <LeftPanel
@@ -414,6 +436,7 @@ export function App() {
         doc={doc}
         settings={settings}
         set={set}
+        lang={lang}
         pending={pending}
         comments={comments}
         narrow={narrow}
@@ -518,16 +541,17 @@ export function App() {
                 onShowMarkup={setShowMarkup}
                 readOnly={previewing && view === "document"}
                 compact={narrow && !(view === "document")}
+                lang={lang}
               />
               <div ref={centerRef} className={cx("relative flex min-h-0 flex-1", dragging && "select-none")}>
                 <div
                   className="relative min-w-0"
-                  style={{ display: showDoc ? undefined : "none", flex: view === "split" ? `0 0 ${settings.split * 100}%` : "1 1 auto" }}
+                  style={{ display: showDoc ? undefined : "none", flex: sideBySide ? `0 0 ${settings.split * 100}%` : "1 1 auto" }}
                 >
                   <EditorMount view={controller.docView} className={cx("rl-docview", doc.status === "loading" && "opacity-60")} hidden={previewing} />
                   <EditorMount view={controller.previewView} className="rl-preview" hidden={!previewing} />
                 </div>
-                {view === "split" && (
+                {sideBySide && (
                   <div
                     className={cx("rl-divider", dragging && "is-dragging")}
                     role="separator"
@@ -539,6 +563,11 @@ export function App() {
                 <div className="relative min-w-0 flex-1" style={{ display: showSrc ? undefined : "none" }}>
                   <EditorMount view={controller.srcView} className="rl-srcview" />
                 </div>
+                {view === "pdf" && doc.path && (
+                  <div className="relative min-w-0 flex-1 border-l border-line">
+                    <PdfPane path={doc.path} onJump={(file, line) => void jumpToError(file, line)} />
+                  </div>
+                )}
               </div>
               <DocOverlays
                 view={controller.docView}
@@ -588,7 +617,7 @@ export function App() {
       </div>
       {dialog === "settings" && <SettingsDialog settings={settings} set={set} onClose={() => setDialog(null)} />}
       {dialog === "help" && <HelpDialog path={doc.path} me={me} onClose={() => setDialog(null)} />}
-      {dialog === "export" && <ExportDialog text={doc.text} name={doc.name} onClose={() => setDialog(null)} />}
+      {dialog === "export" && <ExportDialog text={doc.text} name={doc.name} path={doc.path} lang={lang} onClose={() => setDialog(null)} />}
       <Toasts />
       <TooltipLayer />
     </div>

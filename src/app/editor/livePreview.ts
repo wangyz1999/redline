@@ -12,15 +12,19 @@
  */
 import { foldedRanges, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
-import { EditorState, RangeSet, StateEffect, StateField, type Range } from "@codemirror/state";
+import { EditorState, RangeSet, StateEffect, StateField, type Range, type Text } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
-import { findTables, isSuggestion, readConfig } from "../../core/index.ts";
+import { findTables, frontMatterRange, isSuggestion, readConfig } from "../../core/index.ts";
 import { authorTone, threadOf } from "../lib/changes.ts";
 import { fmt } from "../lib/util.ts";
-import { criticField } from "./critic.ts";
+import { criticField, type CriticState } from "./critic.ts";
+import { docLang } from "./langFacet.ts";
 import { widgetHost } from "./host.ts";
 import { TableWidget } from "./tableWidget.ts";
+import { texBlocks, texInline } from "./texPreview.ts";
+import { texOpenField, toggleTexBlock } from "./texState.ts";
 import {
+  BlockWidget,
   BulletWidget,
   ChipWidget,
   CheckboxWidget,
@@ -93,7 +97,7 @@ const BLOCK_MATH = /^[ \t]*\$\$[ \t]*\n([^]*?)\n[ \t]*\$\$[ \t]*$/gm;
 const DISPLAY_MATH = /\$\$([^$\n]+?)\$\$/g;
 const INLINE_MATH = /(?<![\\$\w])\$(?=[^\s$])([^$\n]*?[^\s\\$])\$(?![\w$])|(?<![\\$\w])\$([^\s$\\])\$(?![\w$])/g;
 
-class Intervals {
+export class Intervals {
   private list: [number, number][] = [];
   add(a: number, b: number) {
     this.list.push([a, b]);
@@ -109,82 +113,112 @@ class Intervals {
   }
 }
 
-function compute(state: EditorState): LP {
+/** What each step of the preview reads and writes: shared by the markdown and LaTeX steps. */
+export interface LPContext {
+  state: EditorState;
+  doc: Text;
+  src: string;
+  parsed: CriticState["parsed"];
+  active: number | null;
+  fresh: Set<number>;
+  ro: boolean;
+  /** Read-only or unfocused: no syntax shown anywhere. */
+  quiet: boolean;
+  out: Range<Decoration>[];
+  atomic: Range<Decoration>[];
+  /** Widgets: nothing else may decorate inside. */
+  replaced: Intervals;
+  /** Hidden CriticMarkup delimiters. */
+  delims: Intervals;
+  code: Intervals;
+  math: Intervals;
+  touches(a: number, b: number): boolean;
+  onLines(a: number, b: number): boolean;
+  free(a: number, b: number): boolean;
+  addMark(a: number, b: number, d: Decoration): void;
+  hideMd(a: number, b: number): void;
+  addLine(pos: number, cls: string): void;
+  linesOf(a: number, b: number, cls: string | ((n: number, first: boolean, last: boolean) => string)): void;
+  replaceWith(a: number, b: number, d: Decoration, isAtomic?: boolean): void;
+  isFolded(lineEnd: number): boolean;
+  mark(cls: string): Decoration;
+  lineDeco(cls: string): Decoration;
+}
+
+function context(state: EditorState): LPContext {
   const { parsed, active, fresh } = state.field(criticField);
-  const me = widgetHost.author();
   const doc = state.doc;
-  const src = parsed.src;
   const ro = state.readOnly;
   // read-only views and an unfocused editor show the document with no syntax at all
   const quiet = ro || !state.field(focusedField, false);
   const ranges = state.selection.ranges;
-  const touches = (a: number, b: number) => !quiet && ranges.some((r) => r.from <= b && r.to >= a);
   const lineNo = (pos: number) => doc.lineAt(pos).number;
-  const onLines = (a: number, b: number) => {
-    if (quiet) return false;
-    const la = lineNo(a);
-    const lb = lineNo(b);
-    return ranges.some((r) => lineNo(r.to) >= la && lineNo(r.from) <= lb);
-  };
-
   const out: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
-  const replaced = new Intervals(); // widgets: nothing else may decorate inside
-  const delims = new Intervals(); // hidden CriticMarkup delimiters
-  const code = new Intervals();
-  const math = new Intervals();
-
+  const replaced = new Intervals();
+  const delims = new Intervals();
   const free = (a: number, b: number) => !replaced.hits(a, b) && !(a === b && replaced.contains(a, a));
-  const addMark = (a: number, b: number, d: Decoration) => {
-    if (b > a && free(a, b)) out.push(d.range(a, b));
+  const folded = foldedRanges(state);
+  return {
+    state,
+    doc,
+    src: parsed.src,
+    parsed,
+    active,
+    fresh,
+    ro,
+    quiet,
+    out,
+    atomic,
+    replaced,
+    delims,
+    code: new Intervals(),
+    math: new Intervals(),
+    touches: (a, b) => !quiet && ranges.some((r) => r.from <= b && r.to >= a),
+    onLines(a, b) {
+      if (quiet) return false;
+      const la = lineNo(a);
+      const lb = lineNo(b);
+      return ranges.some((r) => lineNo(r.to) >= la && lineNo(r.from) <= lb);
+    },
+    free,
+    addMark(a, b, d) {
+      if (b > a && free(a, b)) out.push(d.range(a, b));
+    },
+    hideMd(a, b) {
+      if (b > a && free(a, b) && !delims.hits(a, b)) out.push(HIDE.range(a, b));
+    },
+    addLine: (pos, cls) => out.push(lineDeco(cls).range(doc.lineAt(pos).from)),
+    linesOf(a, b, cls) {
+      const l1 = lineNo(a);
+      const l2 = lineNo(Math.max(a, b));
+      for (let l = l1; l <= l2; l++) {
+        const c = typeof cls === "string" ? cls : cls(l, l === l1, l === l2);
+        if (c) out.push(lineDeco(c).range(doc.line(l).from));
+      }
+    },
+    replaceWith(a, b, d, isAtomic = false) {
+      out.push(d.range(a, b));
+      replaced.add(a, b);
+      if (isAtomic) atomic.push(d.range(a, b));
+    },
+    isFolded(lineEnd) {
+      let hit = false;
+      folded.between(lineEnd, lineEnd, (from) => {
+        if (from === lineEnd) hit = true;
+      });
+      return hit;
+    },
+    mark,
+    lineDeco,
   };
-  const hideMd = (a: number, b: number) => {
-    if (b > a && free(a, b) && !delims.hits(a, b)) out.push(HIDE.range(a, b));
-  };
-  const addLine = (pos: number, cls: string) => out.push(lineDeco(cls).range(doc.lineAt(pos).from));
-  const linesOf = (a: number, b: number, cls: string | ((n: number, first: boolean, last: boolean) => string)) => {
-    const l1 = lineNo(a);
-    const l2 = lineNo(Math.max(a, b));
-    for (let l = l1; l <= l2; l++) {
-      const c = typeof cls === "string" ? cls : cls(l, l === l1, l === l2);
-      if (c) out.push(lineDeco(c).range(doc.line(l).from));
-    }
-  };
-  const replaceWith = (a: number, b: number, d: Decoration, isAtomic = false) => {
-    out.push(d.range(a, b));
-    replaced.add(a, b);
-    if (isAtomic) atomic.push(d.range(a, b));
-  };
+}
 
-  // 1. Tables: one widget each, unless shown as markdown.
-  const rawTables = state.field(rawTablesField, false) ?? new Set<number>();
-  findTables(src).forEach((t, index) => {
-    // a change that runs into the table from outside (a whole table suggested at once)
-    // cannot be drawn cell by cell: show those lines as marked-up markdown instead
-    const crossing = parsed.changes.some((c) => (c.start < t.start && c.end > t.start) || (c.start < t.end && c.end > t.end));
-    if (crossing) {
-      linesOf(t.start, t.end, "cm-lp-table-raw");
-      return;
-    }
-    if (rawTables.has(t.startLine) && !ro) {
-      linesOf(t.start, t.end, "cm-lp-table-raw");
-      out.push(
-        Decoration.widget({
-          widget: new LabelWidget("Show as table", "cm-lp-table-done", (view) =>
-            view.dispatch({ effects: toggleRawTable.of(t.startLine) }),
-          ),
-          side: 1,
-        }).range(doc.line(t.startLine).to),
-      );
-      return;
-    }
-    const inside = parsed.changes.filter((c) => c.start >= t.start - 1 && c.start < t.end);
-    const key = `${src.slice(t.start, t.end)}\u0000${inside.map((c) => `${c.id}:${c.start - t.start}`).join(",")}`;
-    const widget = new TableWidget(t, index, src, inside, ro, key);
-    replaceWith(t.start, t.end, Decoration.replace({ widget, block: true }));
-  });
-
-  // 2. CriticMarkup.
+/** CriticMarkup: delimiters hidden and atomic, insertions green, deletions struck, threads as chips. */
+function criticStep(ctx: LPContext) {
+  const { parsed, active, fresh, src, doc, out, atomic, delims, free, replaceWith } = ctx;
+  const me = widgetHost.author();
+  const lineNo = (pos: number) => doc.lineAt(pos).number;
   const lineTones = new Map<number, Set<string>>();
   for (const c of parsed.changes) {
     if (!free(c.start, c.end)) continue;
@@ -238,6 +272,92 @@ function compute(state: EditorState): LP {
     const tone = sug.length === 0 ? "note" : sug.length === 1 ? sug[0] : "replace";
     out.push(lineDeco(`cm-lp-bar bar-${tone}`).range(doc.line(l).from));
   }
+}
+
+/** YAML front matter of a blog post: a card with its fields, opened by a click. */
+function frontMatterStep(ctx: LPContext): [number, number] | null {
+  const fm = frontMatterRange(ctx.src);
+  if (!fm) return null;
+  const { state, doc, src, parsed } = ctx;
+  const to = doc.lineAt(Math.max(0, fm[1] - 1)).to;
+  const opened = state.field(texOpenField, false)?.has("frontmatter");
+  const crosses = parsed.changes.some((c) => c.start < to && c.end > 0);
+  const inside = !ctx.quiet && state.selection.ranges.some((r) => r.head > 0 && r.head < to);
+  if (!opened && !crosses && !inside) {
+    const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const rows = src
+      .slice(0, to)
+      .split("\n")
+      .slice(1, -1)
+      .map((l) => /^([\w-]+)[ \t]*:[ \t]*(.*)$/.exec(l))
+      .filter((m): m is RegExpExecArray => !!m)
+      .slice(0, 8)
+      .map((m) => `<span class="cm-lp-fm-row"><span class="cm-lp-fm-k">${esc(m[1])}</span>${esc(m[2].replace(/^["']|["']$/g, ""))}</span>`)
+      .join("");
+    const html = `<span class="cm-lp-pre-k">Front matter</span>${rows}`;
+    const widget = new BlockWidget("frontmatter", html, "cm-lp-frontmatter", "Front matter: the post's metadata (click to show)", (view) =>
+      view.dispatch({ effects: toggleTexBlock.of("frontmatter") }),
+    );
+    ctx.replaceWith(0, to, Decoration.replace({ widget, block: true }));
+  } else {
+    ctx.linesOf(0, to, "cm-lp-texsrc-line");
+    if (opened)
+      ctx.out.push(
+        Decoration.widget({
+          widget: new LabelWidget("Hide", "cm-lp-texclose", (view) => view.dispatch({ effects: toggleTexBlock.of("frontmatter") })),
+          side: 1,
+        }).range(doc.lineAt(to).to),
+      );
+  }
+  return [0, to];
+}
+
+function compute(state: EditorState): LP {
+  const ctx = context(state);
+  if (state.facet(docLang) === "latex") {
+    texBlocks(ctx);
+    criticStep(ctx);
+    texInline(ctx);
+  } else markdown(ctx);
+  return { decos: Decoration.set(ctx.out, true), atomic: RangeSet.of(ctx.atomic, true) };
+}
+
+function markdown(ctx: LPContext) {
+  const { state, parsed, doc, src, ro, quiet, out, replaced, code, math, delims } = ctx;
+  const { touches, onLines, free, addMark, hideMd, addLine, linesOf, replaceWith, isFolded } = ctx;
+  const ranges = state.selection.ranges;
+  const fm = frontMatterStep(ctx);
+
+  // 1. Tables: one widget each, unless shown as markdown.
+  const rawTables = state.field(rawTablesField, false) ?? new Set<number>();
+  findTables(src).forEach((t, index) => {
+    // a change that runs into the table from outside (a whole table suggested at once)
+    // cannot be drawn cell by cell: show those lines as marked-up markdown instead
+    const crossing = parsed.changes.some((c) => (c.start < t.start && c.end > t.start) || (c.start < t.end && c.end > t.end));
+    if (crossing) {
+      linesOf(t.start, t.end, "cm-lp-table-raw");
+      return;
+    }
+    if (rawTables.has(t.startLine) && !ro) {
+      linesOf(t.start, t.end, "cm-lp-table-raw");
+      out.push(
+        Decoration.widget({
+          widget: new LabelWidget("Show as table", "cm-lp-table-done", (view) =>
+            view.dispatch({ effects: toggleRawTable.of(t.startLine) }),
+          ),
+          side: 1,
+        }).range(doc.line(t.startLine).to),
+      );
+      return;
+    }
+    const inside = parsed.changes.filter((c) => c.start >= t.start - 1 && c.start < t.end);
+    const key = `${src.slice(t.start, t.end)}\u0000${inside.map((c) => `${c.id}:${c.start - t.start}`).join(",")}`;
+    const widget = new TableWidget(t, index, src, inside, ro, key);
+    replaceWith(t.start, t.end, Decoration.replace({ widget, block: true }));
+  });
+
+  // 2. CriticMarkup.
+  criticStep(ctx);
 
   // 3. Code spans and blocks (math and markup inside them stay literal).
   const tree = syntaxTree(state);
@@ -325,14 +445,6 @@ function compute(state: EditorState): LP {
   }
 
   // 7. Markdown structure.
-  const folded = foldedRanges(state);
-  const isFolded = (lineEnd: number) => {
-    let hit = false;
-    folded.between(lineEnd, lineEnd, (from) => {
-      if (from === lineEnd) hit = true;
-    });
-    return hit;
-  };
   const listDepth = (node: SyntaxNode) => {
     let d = -1;
     for (let p: SyntaxNode | null = node; p; p = p.parent) if (p.name === "BulletList" || p.name === "OrderedList") d++;
@@ -343,6 +455,7 @@ function compute(state: EditorState): LP {
     enter: (n) => {
       const name = n.name;
       if (name === "Document") return undefined;
+      if (fm && n.from < fm[1] && n.to > fm[0]) return false;
       if (replaced.contains(n.from, n.to) && n.from !== n.to) return false;
       if (math.contains(n.from, n.to) && n.from !== n.to) return false;
 
@@ -510,7 +623,6 @@ function compute(state: EditorState): LP {
     },
   });
 
-  return { decos: Decoration.set(out, true), atomic: RangeSet.of(atomic, true) };
 }
 
 export const livePreviewField = StateField.define<LP>({

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * redline: review an AI agent's suggested edits to a markdown file.
+ * redline: review an AI agent's suggested edits to a markdown or LaTeX file.
  *
  * Humans run `redline FILE` to open the page. Agents use the other commands to read the
  * rules, check budgets and act on suggestions without parsing markup themselves.
@@ -13,7 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   accept,
-  changeDelta,
+  amount,
+  changeAmount,
   cleanText,
   convertLegacy,
   diffToCritic,
@@ -21,20 +22,26 @@ import {
   exportOf,
   hasLegacyMarkup,
   isSuggestion,
+  langOf,
   parse,
+  readConfig,
   reject,
   reply,
   resolve,
+  toChangesLatex,
+  withChangesPackage,
   type Config,
   type Change,
+  type Lang,
 } from "../core/index.js";
 import { VERSION } from "../server/api.js";
 import { serve } from "../server/serve.js";
+import { compileTex } from "../server/tex.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_PORT = 4747;
 
-const HELP = `redline ${VERSION}: review an AI agent's suggested edits to a markdown file
+const HELP = `redline ${VERSION}: review an AI agent's suggested edits to a markdown or LaTeX file
 
 Open the page
   redline [FILE]                 open FILE (or the recent files) in the browser
@@ -43,8 +50,9 @@ Open the page
 
 For agents (and scripts)
   redline rules                  how to write suggestions and comments (read this first)
-  redline count FILE             characters of the clean text, per section, against the limit
+  redline count FILE             characters (or words) of the clean text, per section, against the limit
     --limit N --eol lf|crlf --sections h1|h2|h3|none   override the file's settings
+    --unit chars|words           what the limit counts (LaTeX counts the text as it prints)
     --compact off|safe|max       count the compact export (same rendering, fewer chars)
   redline list FILE              open suggestions and comment threads, with ids
   redline clean FILE [SECTION]   the text with every suggestion accepted, comments removed;
@@ -57,9 +65,15 @@ For agents (and scripts)
   redline suggest FILE REVISED   turn a revised copy into suggestions on FILE (word diff)
   redline diff BEFORE AFTER      print the word diff of two files as CriticMarkup
   redline convert FILE           convert old HTML redline markup to CriticMarkup
+  redline export FILE --changes [-o OUT]   LaTeX with suggestions as \\added / \\deleted /
+                                 \\replaced of the changes package (stdout, or OUT)
+  redline compile FILE [--tracked]   compile the LaTeX project FILE belongs to (latexmk);
+                                 suggestions accepted, or marked with --tracked
   redline skill [--install]      print the Claude Code skill, or install it to ~/.claude/skills
 
-Add --json to count and list for machine-readable output.`;
+Files ending in .tex are LaTeX: suggestions go in the .tex itself, and the file
+compiles only once they are accepted or rejected (or through \`redline compile\`).
+Add --json to count, list and compile for machine-readable output.`;
 
 interface Args {
   pos: string[];
@@ -69,7 +83,7 @@ interface Args {
 function parseArgs(argv: string[]): Args {
   const pos: string[] = [];
   const flags: Record<string, string | true> = {};
-  const valued = new Set(["port", "limit", "eol", "sections", "as", "compact"]);
+  const valued = new Set(["port", "limit", "eol", "sections", "as", "compact", "unit", "o", "out"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
@@ -87,7 +101,7 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-async function readText(file: string | undefined): Promise<{ file: string; text: string; crlf: boolean }> {
+async function readText(file: string | undefined): Promise<{ file: string; text: string; crlf: boolean; lang: Lang }> {
   if (!file) fail("a file is required");
   const abs = path.resolve(file);
   let raw: string;
@@ -97,7 +111,7 @@ async function readText(file: string | undefined): Promise<{ file: string; text:
     fail(`cannot read ${abs}`);
   }
   const body = raw.replace(/^﻿/, "");
-  return { file: abs, text: body.replace(/\r\n/g, "\n"), crlf: body.includes("\r\n") };
+  return { file: abs, text: body.replace(/\r\n/g, "\n"), crlf: body.includes("\r\n"), lang: langOf(abs) };
 }
 
 async function writeText(file: string, text: string, crlf: boolean): Promise<void> {
@@ -110,6 +124,7 @@ function overrides(flags: Args["flags"]): Partial<Config> {
   if (flags.eol === "lf" || flags.eol === "crlf") o.eol = flags.eol;
   if (typeof flags.sections === "string") o.sections = flags.sections as Config["sections"];
   if (flags.compact === "off" || flags.compact === "safe" || flags.compact === "max") o.compact = flags.compact;
+  if (flags.unit === "chars" || flags.unit === "words") o.unit = flags.unit;
   return o;
 }
 
@@ -136,32 +151,36 @@ function describe(c: Change): string {
 const num = (n: number) => n.toLocaleString("en-US");
 
 async function cmdCount(a: Args) {
-  const { text } = await readText(a.pos[1]);
-  const s = docStats(text, overrides(a.flags));
+  const { text, lang } = await readText(a.pos[1]);
+  const s = docStats(text, overrides(a.flags), lang);
   if (a.flags.json) return console.log(JSON.stringify(s, null, 2));
   const limit = s.config.limit;
+  const unit = s.config.unit;
+  const u = (m: { chars: number; words: number }) => amount(m, unit);
+  const w = unit === "words" ? "words" : "chars";
   const lines = [
-    `${s.config.eol === "crlf" ? "CRLF" : "LF"} counting, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}` +
+    `${unit === "words" ? "word" : s.config.eol === "crlf" ? "CRLF" : "LF"} counting${lang === "latex" ? " of the printed text" : ""}, sections by ${s.config.sections}${limit ? `, limit ${num(limit)}` : ""}` +
       (s.config.compact !== "off" ? `, counting the compact export (${s.config.compact})` : ""),
-    `whole document: ${num(s.clean.chars)} chars clean (all accepted), ${num(s.original.chars)} original; ${s.pending} open suggestions, ${s.comments} comments`,
+    `whole document: ${num(u(s.clean))} ${w} clean (all accepted), ${num(u(s.original))} original; ${s.pending} open suggestions, ${s.comments} comments`,
     "",
   ];
   const compacted = s.config.compact !== "off";
   s.sections.forEach((x, k) => {
-    const mark = x.over === null ? "" : x.over ? `  OVER by ${num(x.counted.chars - limit!)}` : `  ${num(limit! - x.counted.chars)} left`;
-    const head = compacted ? `${num(x.counted.chars)}${limit ? ` / ${num(limit)}` : ""} compact, ${num(x.clean.chars)} clean` : `${num(x.clean.chars)}${limit ? ` / ${num(limit)}` : ""} clean`;
+    const mark = x.over === null ? "" : x.over ? `  OVER by ${num(u(x.counted) - limit!)}` : `  ${num(limit! - u(x.counted))} left`;
+    const head = compacted ? `${num(u(x.counted))}${limit ? ` / ${num(limit)}` : ""} compact, ${num(u(x.clean))} clean` : `${num(u(x.clean))}${limit ? ` / ${num(limit)}` : ""} ${w} clean`;
     lines.push(
       `${String(k + 1).padStart(2)}. ${x.title}  (line ${x.line})`,
-      `    ${head}, ${num(x.original.chars)} original, ${x.pending} open${mark}`,
+      `    ${head}, ${num(u(x.original))} original, ${x.pending} open${mark}`,
     );
   });
   console.log(lines.join("\n"));
 }
 
 async function cmdList(a: Args) {
-  const { text } = await readText(a.pos[1]);
-  const { changes } = parse(text);
-  const eol = docStats(text).config.eol;
+  const { text, lang } = await readText(a.pos[1]);
+  const { changes } = parse(text, lang);
+  const { eol, unit } = docStats(text, {}, lang).config;
+  const delta = (c: Change) => changeAmount(c, unit, eol, lang);
   if (a.flags.json) {
     return console.log(
       JSON.stringify(
@@ -171,7 +190,7 @@ async function cmdList(a: Args) {
           line: c.line,
           oldText: c.oldText,
           newText: c.newText,
-          delta: changeDelta(c, eol),
+          delta: delta(c),
           notes: c.notes.map((n) => ({ author: n.author ?? null, text: n.text })),
         })),
         null,
@@ -181,22 +200,29 @@ async function cmdList(a: Args) {
   }
   if (!changes.length) return console.log("no open suggestions or comments");
   for (const c of changes) {
-    const delta = isSuggestion(c) ? ` (${changeDelta(c, eol) >= 0 ? "+" : ""}${changeDelta(c, eol)} chars)` : "";
-    console.log(`#${c.id}  line ${c.line}  ${describe(c)}${delta}`);
+    const d = delta(c);
+    const shown = isSuggestion(c) ? ` (${d >= 0 ? "+" : ""}${d} ${unit === "words" ? "words" : "chars"})` : "";
+    console.log(`#${c.id}  line ${c.line}  ${describe(c)}${shown}`);
     for (const n of c.notes) if (n.text) console.log(`      ${n.author ? `@${n.author}` : "note"}: ${preview(n.text, 100)}`);
   }
 }
 
 async function cmdClean(a: Args) {
-  const { text } = await readText(a.pos[1]);
+  const { text, lang } = await readText(a.pos[1]);
   const which = a.pos[2];
-  const stats = docStats(text, overrides(a.flags));
-  if (!which) return process.stdout.write(exportOf(cleanText(text), stats.config));
+  const stats = docStats(text, overrides(a.flags), lang);
+  if (!which) return process.stdout.write(lang === "latex" ? cleanText(withoutConfig(text), "latex") : exportOf(cleanText(text), stats.config));
   const { sections } = stats;
   const k = /^\d+$/.test(which) ? Number(which) - 1 : sections.findIndex((s) => s.title.toLowerCase() === which.toLowerCase());
   const s = sections[k];
   if (!s) fail(`no section ${which}; run \`redline count\` for the list`);
   process.stdout.write(s.exportText + "\n");
+}
+
+/** The text without its `redline:` settings line. */
+function withoutConfig(text: string): string {
+  const { range } = readConfig(text);
+  return range ? text.slice(0, range[0]) + text.slice(range[1]) : text;
 }
 
 function ids(a: Args, from = 2): number[] | undefined {
@@ -207,42 +233,44 @@ function ids(a: Args, from = 2): number[] | undefined {
 }
 
 async function cmdDecide(a: Args, how: "accept" | "reject" | "resolve") {
-  const { file, text, crlf } = await readText(a.pos[1]);
+  const { file, text, crlf, lang } = await readText(a.pos[1]);
   const which = how === "resolve" ? ids(a) ?? [] : ids(a);
-  const { changes } = parse(text);
+  const parsed = parse(text, lang);
+  const { changes } = parsed;
   for (const id of which ?? []) if (!changes[id]) fail(`no change #${id}`);
   const next =
     how === "accept"
-      ? accept(text, which)
+      ? accept(text, which, lang)
       : how === "reject"
-        ? reject(text, which)
-        : resolve(text, (c) => (which!.includes(c.id) ? "accept" : "keep"));
+        ? reject(text, which, lang)
+        : resolve(text, (c) => (which!.includes(c.id) ? "accept" : "keep"), parsed);
   await writeText(file, next, crlf);
   const n = which ? which.length : changes.filter(isSuggestion).length;
   console.log(`${how}ed ${n} item${n === 1 ? "" : "s"}; ids have changed, run \`redline list\` again`);
 }
 
 async function cmdReply(a: Args) {
-  const { file, text, crlf } = await readText(a.pos[1]);
+  const { file, text, crlf, lang } = await readText(a.pos[1]);
   const id = Number(a.pos[2]?.replace(/^#/, ""));
   const body = a.pos.slice(3).join(" ");
   const author = typeof a.flags.as === "string" ? a.flags.as : fail("say who is replying: --as claude");
-  if (!parse(text).changes[id]) fail(`no change #${a.pos[2]}`);
+  const parsed = parse(text, lang);
+  if (!parsed.changes[id]) fail(`no change #${a.pos[2]}`);
   if (!body) fail("reply text is required");
-  await writeText(file, reply(text, id, body, author), crlf);
+  await writeText(file, reply(text, id, body, author, parsed), crlf);
   console.log(`replied under #${id}`);
 }
 
 async function cmdSuggest(a: Args) {
   const target = await readText(a.pos[1]);
   const revised = await readText(a.pos[2]);
-  if (parse(target.text).changes.length && !a.flags.force) {
+  if (parse(target.text, target.lang).changes.length && !a.flags.force) {
     fail("FILE already has open suggestions or comments; resolve them first, or pass --force to diff against its clean text");
   }
-  const base = a.flags.force ? cleanText(target.text) : target.text;
+  const base = a.flags.force ? cleanText(target.text, target.lang) : target.text;
   const marked = diffToCritic(base, revised.text);
   await writeText(target.file, marked, target.crlf);
-  console.log(`wrote ${parse(marked).changes.length} suggestions to ${target.file}`);
+  console.log(`wrote ${parse(marked, target.lang).changes.length} suggestions to ${target.file}`);
 }
 
 async function cmdDiff(a: Args) {
@@ -256,6 +284,32 @@ async function cmdConvert(a: Args) {
   if (!hasLegacyMarkup(text)) return console.log("no HTML redline markup found");
   await writeText(file, convertLegacy(text), crlf);
   console.log(`converted ${file} to CriticMarkup`);
+}
+
+async function cmdExport(a: Args) {
+  const { file, text, crlf, lang } = await readText(a.pos[1]);
+  if (lang !== "latex") fail("export works on .tex files; use `redline clean` for markdown");
+  const body = withoutConfig(text);
+  const out = a.flags.changes ? withChangesPackage(toChangesLatex(body)) : cleanText(body, "latex");
+  const dest = typeof a.flags.o === "string" ? a.flags.o : typeof a.flags.out === "string" ? a.flags.out : null;
+  if (!dest) return process.stdout.write(out);
+  const abs = path.resolve(dest);
+  if (abs.toLowerCase() === file.toLowerCase()) fail("write the export to another file, not over FILE");
+  await writeText(abs, out, crlf);
+  console.log(`wrote ${abs}${a.flags.changes && !/\\begin\s*\{document\}/.test(text) ? " (load \\usepackage{changes} in the root file)" : ""}`);
+}
+
+async function cmdCompile(a: Args) {
+  const { file, lang } = await readText(a.pos[1]);
+  if (lang !== "latex") fail("compile works on .tex files");
+  const r = await compileTex(file, a.flags.tracked ? "tracked" : "clean");
+  if (a.flags.json) return console.log(JSON.stringify(r, null, 2));
+  console.log(`${r.ok ? "built" : r.pdf ? "built with errors" : "failed"}: ${r.root} (${r.engine}, ${(r.ms / 1000).toFixed(1)} s)`);
+  for (const e of r.errors.slice(0, 20)) console.log(`  ${e.file ? path.relative(process.cwd(), e.file) || e.file : "(log)"}${e.line ? `:${e.line}` : ""}: ${e.message}`);
+  if (r.undefinedRefs.length) console.log(`  undefined references: ${r.undefinedRefs.join(", ")}`);
+  if (r.undefinedCites.length) console.log(`  undefined citations: ${r.undefinedCites.join(", ")}`);
+  if (!r.ok && !r.errors.length) console.log(r.logTail);
+  if (!r.ok) process.exitCode = 1;
 }
 
 async function cmdSkill(a: Args) {
@@ -350,6 +404,10 @@ async function main() {
       return cmdDiff(a);
     case "convert":
       return cmdConvert(a);
+    case "export":
+      return cmdExport(a);
+    case "compile":
+      return cmdCompile(a);
     case "skill":
       return cmdSkill(a);
     default:

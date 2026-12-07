@@ -1,5 +1,5 @@
 /** What the page needs to know about changes beyond the core parse: kinds, authors, references. */
-import { cleanText, isSuggestion, parse, type Change, type Note } from "../../core/index.ts";
+import { cleanText, isSuggestion, parse, type Change, type Lang, type Note } from "../../core/index.ts";
 
 export const KIND_LABEL: Record<Change["kind"], string> = {
   insert: "Insertion",
@@ -45,12 +45,12 @@ export function authorTone(author: string | undefined, me: string): "human" | "a
 }
 
 /** For a standalone comment: the sentence around it, split where the comment sits. */
-export function commentContext(src: string, c: Change): { before: string; after: string } {
+export function commentContext(src: string, c: Change, lang: Lang = "markdown"): { before: string; after: string } {
   const paraStart = Math.max(0, src.lastIndexOf("\n\n", c.start) + 2);
   let paraEnd = src.indexOf("\n\n", c.end);
   if (paraEnd < 0) paraEnd = src.length;
-  const before = cleanText(src.slice(paraStart, c.start)).replace(/\s+/g, " ");
-  const after = cleanText(src.slice(c.end, paraEnd)).replace(/\s+/g, " ");
+  const before = cleanText(src.slice(paraStart, c.start), lang).replace(/\s+/g, " ");
+  const after = cleanText(src.slice(c.end, paraEnd), lang).replace(/\s+/g, " ");
   const b = before.split(/(?<=[.!?])\s+/).pop() ?? "";
   const a = after.split(/(?<=[.!?])\s+/)[0] ?? "";
   const clip = (s: string, n: number, end: boolean) =>
@@ -83,9 +83,9 @@ function bag(keys: string[]): Map<string, number> {
 }
 
 /** What an outside edit did to the review state, for a toast and for pulsing new marks. */
-export function summarizeRemote(prev: string, next: string): RemoteSummary {
-  const a = parse(prev).changes;
-  const b = parse(next).changes;
+export function summarizeRemote(prev: string, next: string, lang: Lang = "markdown"): RemoteSummary {
+  const a = parse(prev, lang).changes;
+  const b = parse(next, lang).changes;
   const seen = bag(a.map(sig));
   const notesBefore = bag(a.flatMap((c) => c.notes.filter((n) => n.text.trim()).map(noteSig)));
   const out: RemoteSummary = { newSuggestions: 0, goneSuggestions: 0, newComments: 0, newReplies: 0, fresh: [], authors: [] };

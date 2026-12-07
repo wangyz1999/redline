@@ -15,11 +15,12 @@ import {
 } from "@codemirror/view";
 import { RangeSet, StateEffect, StateField, type Range, type Text } from "@codemirror/state";
 import { isSuggestion, parse, type Parsed } from "../../core/index.ts";
+import { docLang } from "./langFacet.ts";
 
 export const setActive = StateEffect.define<number | null>();
 export const setFresh = StateEffect.define<number[]>();
 
-interface CriticState {
+export interface CriticState {
   parsed: Parsed;
   active: number | null;
   fresh: Set<number>;
@@ -117,14 +118,14 @@ function build(doc: Text, parsed: Parsed, active: number | null, fresh: Set<numb
 
 export const criticField = StateField.define<CriticState>({
   create(state) {
-    const parsed = parse(state.doc.toString());
+    const parsed = parse(state.doc.toString(), state.facet(docLang));
     return { parsed, active: null, fresh: new Set(), ...build(state.doc, parsed, null, new Set()) };
   },
   update(value, tr) {
     let { parsed, active, fresh } = value;
     let dirty = false;
     if (tr.docChanged) {
-      parsed = parse(tr.newDoc.toString());
+      parsed = parse(tr.newDoc.toString(), tr.state.facet(docLang));
       dirty = true;
     }
     for (const e of tr.effects) {
@@ -141,7 +142,7 @@ export const criticField = StateField.define<CriticState>({
   },
 });
 
-/** CriticMarkup tinting of the raw source (the Markdown view and "Show markup"). */
+/** CriticMarkup tinting of the raw source (the Markdown / LaTeX view and "Show markup"). */
 export const criticDecorations = EditorView.decorations.from(criticField, (v) => v.decos);
 
 export const changeGutter = gutter({

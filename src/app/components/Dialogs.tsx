@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { cleanText, compact, measure, readConfig, trimBody, type CompactMode } from "../../core/index.ts";
+import { cleanText, compact, frontMatterRange, measure, readConfig, texToPlain, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
+import { copyHtml, richCopy } from "../lib/richcopy.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { EDITOR_FONTS, READING_FONTS, type Settings } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
@@ -240,23 +241,48 @@ export function HelpDialog({ path, me, onClose }: { path: string | null; me: str
   );
 }
 
-export function ExportDialog({ text, name, onClose }: { text: string; name: string; onClose: () => void }) {
+function download(text: string, name: string, type: string) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function ExportDialog({ text, name, lang = "markdown", onClose }: { text: string; name: string; path?: string | null; lang?: Lang; onClose: () => void }) {
+  return lang === "latex" ? <TexExport text={text} name={name} onClose={onClose} /> : <MarkdownExport text={text} name={name} onClose={onClose} />;
+}
+
+function MarkdownExport({ text, name, onClose }: { text: string; name: string; onClose: () => void }) {
   const cfg = readConfig(text).config;
   const [mode, setMode] = useState<CompactMode>(cfg.compact);
+  const [copying, setCopying] = useState(false);
   const out = useMemo(() => {
     const { range } = readConfig(text);
     const body = range ? text.slice(0, range[0]) + text.slice(range[1]) : text;
     const clean = trimBody(cleanText(body));
     return mode === "off" ? clean : compact(clean, mode, cfg.eol);
   }, [text, mode, cfg.eol]);
+  const post = useMemo(() => !!frontMatterRange(text) || /!\[[^\]]*\]\(/.test(text), [text]);
   const m = measure(out, cfg.eol);
-  const download = () => {
-    const blob = new Blob([cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out], { type: "text/markdown;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name.replace(/(\.\w+)?$/, mode === "off" ? ".clean.md" : ".compact.md");
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const rich = async () => {
+    setCopying(true);
+    try {
+      const r = await richCopy(text);
+      await copyHtml(r.html, r.text);
+      const notes = [...r.warnings, ...(r.missing.length ? [`Images not found: ${r.missing.join(", ")}`] : [])];
+      toast({
+        tone: notes.length ? "info" : "success",
+        title: `Copied as rich text${r.images ? ` with ${r.images} image${r.images === 1 ? "" : "s"}` : ""}`,
+        body: notes.length ? notes.join(" ") : "Paste it into Medium, Substack or a doc.",
+        timeout: notes.length ? 8000 : 3500,
+      });
+    } catch (err) {
+      toast({ tone: "error", title: "Could not copy as rich text", body: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setCopying(false);
+    }
   };
   return (
     <Dialog
@@ -268,13 +294,23 @@ export function ExportDialog({ text, name, onClose }: { text: string; name: stri
           <span className="tnum mr-auto text-[12px] text-muted">
             {fmt(m.chars)} characters · {fmt(m.words)} words{cfg.eol === "crlf" ? " · CRLF" : ""}
           </span>
-          <button type="button" className="rl-btn is-outline" onClick={download}>
+          <button type="button" className="rl-btn is-outline" onClick={() => download(cfg.eol === "crlf" ? out.replace(/\n/g, "\r\n") : out, name.replace(/(\.\w+)?$/, mode === "off" ? ".clean.md" : ".compact.md"), "text/markdown;charset=utf-8")}>
             <Icon icon={I.down} />
             Download
           </button>
           <button
             type="button"
-            className="rl-btn is-primary"
+            className={cx("rl-btn", post ? "is-primary" : "is-outline")}
+            disabled={copying}
+            data-tip="Formatted text with images, for Medium, Substack or a doc (front matter and comments left out)"
+            onClick={() => void rich()}
+          >
+            <Icon icon={I.doc} />
+            {copying ? "Copying…" : "Copy as rich text"}
+          </button>
+          <button
+            type="button"
+            className={cx("rl-btn", post ? "is-outline" : "is-primary")}
             onClick={() => void copyText(out).then(() => toast({ tone: "success", title: "Copied the whole document", timeout: 2500 }))}
           >
             <Icon icon={I.copy} />
@@ -298,6 +334,64 @@ export function ExportDialog({ text, name, onClose }: { text: string; name: stri
           />
         </div>
         <p className="mb-3 text-[11.5px] text-subtle">Every suggestion accepted, comments and the settings line removed.{mode === "max" ? " Max relies on CommonMark block rules: check the form's preview once." : ""}</p>
+        <pre className="rl-scroll max-h-[46vh] whitespace-pre-wrap rounded-lg border border-line bg-paper p-3 font-mono text-[11.5px] leading-relaxed">{out}</pre>
+      </div>
+    </Dialog>
+  );
+}
+
+type TexMode = "clean" | "tracked";
+
+function TexExport({ text, name, onClose }: { text: string; name: string; onClose: () => void }) {
+  const cfg = readConfig(text).config;
+  const [mode, setMode] = useState<TexMode>("clean");
+  const out = useMemo(() => {
+    const { range } = readConfig(text);
+    const body = range ? text.slice(0, range[0]) + text.slice(range[1]) : text;
+    return mode === "clean" ? cleanText(body, "latex") : withChangesPackage(toChangesLatex(body));
+  }, [text, mode]);
+  const words = useMemo(() => measure(texToPlain(mode === "clean" ? out : cleanText(text, "latex"))).words, [out, mode, text]);
+  const root = /\\begin\s*\{document\}/.test(text);
+  const eol = (s: string) => (cfg.eol === "crlf" ? s.replace(/\n/g, "\r\n") : s);
+  return (
+    <Dialog
+      title="Export LaTeX"
+      onClose={onClose}
+      width={680}
+      footer={
+        <>
+          <span className="tnum mr-auto text-[12px] text-muted">{fmt(words)} words of text</span>
+          <button type="button" className="rl-btn is-outline" onClick={() => download(eol(out), name.replace(/(\.\w+)?$/, mode === "clean" ? ".clean.tex" : ".tracked.tex"), "text/x-tex;charset=utf-8")}>
+            <Icon icon={I.down} />
+            Download
+          </button>
+          <button type="button" className="rl-btn is-primary" onClick={() => void copyText(out).then(() => toast({ tone: "success", title: "Copied the LaTeX", timeout: 2500 }))}>
+            <Icon icon={I.copy} />
+            Copy
+          </button>
+        </>
+      }
+    >
+      <div className="p-5">
+        <div className="mb-3 flex items-center gap-3">
+          <span className="text-[12.5px] text-muted">LaTeX</span>
+          <Segmented<TexMode>
+            label="Export as"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "clean", label: "Clean", tip: "Every suggestion accepted, comments removed" },
+              { value: "tracked", label: "Tracked changes", tip: "Suggestions as \\added, \\deleted and \\replaced of the changes package" },
+            ]}
+          />
+        </div>
+        <p className="mb-3 text-[11.5px] text-subtle">
+          {mode === "clean"
+            ? "Every suggestion accepted, comments and the settings line removed: the file as you would submit it."
+            : root
+              ? "Suggestions marked with the changes package (loaded before \\begin{document}), comments as \\comment. Edits that cross a table cell, an environment or math are written accepted. Compile with \\usepackage[final]{changes} to print the clean text."
+              : "Suggestions marked with the changes package, comments as \\comment. This file has no \\begin{document}: load \\usepackage{changes} in the root file's preamble."}
+        </p>
         <pre className="rl-scroll max-h-[46vh] whitespace-pre-wrap rounded-lg border border-line bg-paper p-3 font-mono text-[11.5px] leading-relaxed">{out}</pre>
       </div>
     </Dialog>

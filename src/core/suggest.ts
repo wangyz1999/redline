@@ -20,6 +20,7 @@
  * note with no text), so a reader can tell the person's suggestions from an agent's.
  */
 import { parse, type Change, type Parsed } from "./critic.js";
+import type { Lang } from "./lang.js";
 
 export interface SuggestResult {
   text: string;
@@ -30,6 +31,8 @@ export interface SuggestOptions {
   author?: string;
   /** Which way a deletion moved: Backspace is backward (the default), Delete forward. */
   direction?: "backward" | "forward";
+  /** The document's language (how code spans and verbatim are read); markdown by default. */
+  lang?: Lang;
 }
 
 type RegionKind = "ins" | "old" | "del" | "mark" | "note";
@@ -176,7 +179,7 @@ export function suggestEdit(
 ): SuggestResult {
   const opts: SuggestOptions = typeof options === "string" ? { author: options } : options;
   if (from > to) [from, to] = [to, from];
-  const p = parse(src);
+  const p = parse(src, opts.lang);
   if (from === to) return insert ? insertAt(src, p, from, insert, opts.author) : { text: src, cursor: from };
   if (!insert) return deleteRange(src, p, from, to, opts);
 
@@ -188,5 +191,5 @@ export function suggestEdit(
     return { text: splice(src, from, to, markup), cursor: from + head.length + insert.length };
   }
   const removed = deleteRange(src, p, from, to, opts);
-  return insertAt(removed.text, parse(removed.text), removed.cursor, insert, opts.author);
+  return insertAt(removed.text, parse(removed.text, opts.lang), removed.cursor, insert, opts.author);
 }

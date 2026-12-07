@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { docStats } from "../core/index.js";
+import { docStats, langOf } from "../core/index.js";
 
 export const HOME = process.env.REDLINE_HOME ?? path.join(homedir(), ".redline");
 const RECENT_MAX = 40;
@@ -122,7 +122,7 @@ export function snapshot(file: string, text: string, source: HistorySource, reas
     const hash = hashText(text);
     const last = index[index.length - 1];
     if (last?.hash === hash) return false;
-    const stats = docStats(text);
+    const stats = docStats(text, {}, langOf(file));
     const entry: HistoryEntry = {
       id: last ? last.id + 1 : 1,
       at: new Date().toISOString(),

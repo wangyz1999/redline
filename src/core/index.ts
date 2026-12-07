@@ -7,3 +7,8 @@ export * from "./render.js";
 export * from "./suggest.js";
 export * from "./table.js";
 export * from "./compact.js";
+export * from "./lang.js";
+export * from "./tex.js";
+export * from "./texrender.js";
+export * from "./bib.js";
+export * from "./texexport.js";

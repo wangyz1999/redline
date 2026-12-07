@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon, I } from "../lib/icons.tsx";
+import type { Lang } from "../../core/index.ts";
 import type { Mode, Settings, Theme, View } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
 import { copyText, cx, MOD, relTime } from "../lib/util.ts";
@@ -89,6 +90,7 @@ export function TopBar({
   doc,
   settings,
   set,
+  lang,
   pending,
   comments,
   narrow,
@@ -103,6 +105,7 @@ export function TopBar({
   doc: DocSnapshot;
   settings: Settings;
   set: (p: Partial<Settings>) => void;
+  lang: Lang;
   pending: number;
   comments: number;
   narrow: boolean;
@@ -116,11 +119,13 @@ export function TopBar({
 }) {
   const [menu, setMenu] = useState<{ kind: "file" | "theme"; rect: DOMRect } | null>(null);
   const themeIcon = settings.theme === "light" ? I.sun : settings.theme === "dark" ? I.moon : I.system;
-  const views: { v: View; label: string; icon: typeof I.doc }[] = [
+  const views: { v: View; label: string; icon: typeof I.doc; tip?: string }[] = [
     { v: "document", label: "Document", icon: I.doc },
     { v: "split", label: "Split", icon: I.split },
-    { v: "markdown", label: "Markdown", icon: I.code },
+    { v: "markdown", label: lang === "latex" ? "LaTeX" : "Markdown", icon: I.code },
   ];
+  if (lang === "latex") views.push({ v: "pdf", label: "PDF", icon: I.pdf, tip: "The document beside its compiled PDF (read-only)" });
+  const current = settings.view === "pdf" && lang !== "latex" ? "document" : settings.view;
   return (
     <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-bg px-2.5">
       <IconButton icon={I.bars} label="Toggle the left panel" kbd={`${MOD}+Shift+B`} onClick={onToggleLeft} tipSide="bottom" />
@@ -180,9 +185,9 @@ export function TopBar({
             <button
               key={o.v}
               type="button"
-              aria-pressed={settings.view === o.v}
+              aria-pressed={current === o.v}
               aria-label={o.label}
-              data-tip={narrow ? o.label : undefined}
+              data-tip={narrow ? o.label : o.tip}
               data-kbd={`Alt+${views.indexOf(o) + 1}`}
               onClick={() => set({ view: o.v })}
             >

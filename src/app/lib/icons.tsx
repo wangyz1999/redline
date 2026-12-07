@@ -80,6 +80,8 @@ import {
   faGripLines,
   faFloppyDisk,
   faScaleBalanced,
+  faFilePdf,
+  faImage,
 } from "@fortawesome/free-solid-svg-icons";
 import { faComment, faCommentDots, faClock, faFile, faCopy as faCopyRegular } from "@fortawesome/free-regular-svg-icons";
 
@@ -117,6 +119,8 @@ export const I = {
   newFile: faFileCirclePlus,
   doc: faFileLines,
   file: faFile,
+  pdf: faFilePdf,
+  image: faImage,
   filter: faFilter,
   folder: faFolderOpen,
   gear: faGear,

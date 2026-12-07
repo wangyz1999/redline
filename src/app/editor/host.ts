@@ -16,6 +16,10 @@ export interface WidgetHost {
   tableAction(view: EditorView, table: number, action: TableAction): void;
   tableCell(view: EditorView, table: number, row: number, col: number, text: string): void;
   openBudget(): void;
+  /** The open document's path, for resolving the files it includes. */
+  docPath(): string | null;
+  /** Open another file (an `\input` file of a LaTeX project) in place of this one. */
+  openFile(path: string): void;
 }
 
 export const widgetHost: WidgetHost = {
@@ -27,6 +31,8 @@ export const widgetHost: WidgetHost = {
   tableAction: () => {},
   tableCell: () => {},
   openBudget: () => {},
+  docPath: () => null,
+  openFile: () => {},
 };
 
 /** The cell to select when a table widget is next drawn (after an edit redraws it). */

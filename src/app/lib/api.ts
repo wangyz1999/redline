@@ -1,4 +1,5 @@
 /** Typed calls to the redline file API (see src/server/api.ts for the contract). */
+import type { TexProject } from "../editor/texState.ts";
 
 export interface Doc {
   path: string;
@@ -30,6 +31,21 @@ export interface HistoryEntry {
   comments: number;
   hash: string;
 }
+
+export interface CompileResult {
+  ok: boolean;
+  root: string;
+  /** A PDF came out (LaTeX writes one past most errors). */
+  pdf: boolean;
+  engine: string;
+  ms: number;
+  errors: { file: string | null; line: number | null; message: string }[];
+  undefinedRefs: string[];
+  undefinedCites: string[];
+  logTail: string;
+}
+
+export type CompileMode = "clean" | "tracked";
 
 export interface Session {
   initial: string | null;
@@ -85,4 +101,10 @@ export const api = {
   historyEntry: (path: string, id: number) =>
     call<{ entry: HistoryEntry; text: string }>(`/api/history/entry?path=${q(path)}&id=${id}`),
   events: (path: string) => new EventSource(`/api/events?path=${q(path)}`),
+  texProject: (path: string) => call<TexProject>(`/api/tex/project?path=${q(path)}`),
+  /** Compile the LaTeX project the file belongs to (422 when it cannot be built at all, such as no TeX installed). */
+  compile: (path: string, mode: CompileMode) => call<CompileResult>(`/api/tex/compile?path=${q(path)}&mode=${mode}`, { method: "POST" }),
+  pdfUrl: (path: string, mode: CompileMode, stamp: number) => `/api/tex/pdf?path=${q(path)}&mode=${mode}&t=${stamp}`,
+  uploadAsset: (doc: string, name: string, data: Blob) =>
+    call<{ ref: string }>(`/api/asset?doc=${q(doc)}&name=${q(name)}`, { method: "POST", body: data, headers: { "content-type": data.type || "application/octet-stream" } }),
 };

@@ -2,6 +2,7 @@
 import { EditorView, WidgetType } from "@codemirror/view";
 import katex from "katex";
 import { I, svg } from "../lib/icons.tsx";
+import { assetUrl, loadImage } from "../lib/pdfimage.ts";
 import { widgetHost } from "./host.ts";
 
 export class ChipWidget extends WidgetType {
@@ -117,12 +118,13 @@ export class HrWidget extends WidgetType {
 }
 
 const mathCache = new Map<string, string>();
-function renderTex(tex: string, display: boolean): string {
-  const key = (display ? "D" : "I") + tex;
+export function renderTex(tex: string, display: boolean, macros?: Record<string, string>, macrosKey = ""): string {
+  const key = (display ? "D" : "I") + macrosKey.length + ":" + macrosKey.slice(0, 64) + tex;
   let html = mathCache.get(key);
   if (html === undefined) {
     try {
-      html = katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore" });
+      // KaTeX writes \gdef definitions into the macros object: give it a copy
+      html = katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: "ignore", macros: macros ? { ...macros } : undefined, trust: false });
     } catch (err) {
       html = `<span class="cm-lp-math-error">${String(err instanceof Error ? err.message : err).replace(/</g, "&lt;")}</span>`;
     }
@@ -137,16 +139,26 @@ export class MathWidget extends WidgetType {
     readonly tex: string,
     readonly display: boolean,
     readonly block: boolean,
+    readonly macros?: Record<string, string>,
+    readonly macrosKey = "",
+    /** Equation numbers shown at the right of a display. */
+    readonly tags: string[] = [],
   ) {
     super();
   }
   eq(o: MathWidget) {
-    return o.tex === this.tex && o.display === this.display && o.block === this.block;
+    return o.tex === this.tex && o.display === this.display && o.block === this.block && o.macrosKey === this.macrosKey && o.tags.join() === this.tags.join();
   }
   toDOM() {
     const el = document.createElement(this.block ? "div" : "span");
     el.className = this.block ? "cm-lp-math-block" : this.display ? "cm-lp-math-display" : "cm-lp-math";
-    el.innerHTML = renderTex(this.tex.trim(), this.display);
+    el.innerHTML = renderTex(this.tex.trim(), this.display, this.macros, this.macrosKey);
+    if (this.tags.length) {
+      const tag = document.createElement("span");
+      tag.className = "cm-lp-eqtag";
+      tag.textContent = this.tags.map((t) => `(${t})`).join(" ");
+      el.append(tag);
+    }
     el.title = "Click to edit the TeX";
     return el;
   }
@@ -159,24 +171,132 @@ export class ImageWidget extends WidgetType {
   constructor(
     readonly src: string,
     readonly alt: string,
+    /** Width as a fraction of the text column (`width=0.8\linewidth`), when the source gives one. */
+    readonly width: number | null = null,
+    readonly cls = "cm-lp-image",
   ) {
     super();
   }
   eq(o: ImageWidget) {
-    return o.src === this.src && o.alt === this.alt;
+    return o.src === this.src && o.alt === this.alt && o.width === this.width && o.cls === this.cls;
   }
   toDOM() {
     const el = document.createElement("span");
-    el.className = "cm-lp-image";
+    el.className = this.cls;
+    if (/^\s*javascript:/i.test(this.src)) return el;
+    const url = assetUrl(this.src);
     const img = document.createElement("img");
-    if (!/^\s*javascript:/i.test(this.src)) img.src = this.src;
     img.alt = this.alt;
-    img.loading = "lazy";
+    if (this.width) el.style.width = `${Math.round(Math.min(1, this.width) * 100)}%`;
     el.append(img);
+    el.classList.add("is-loading");
+    loadImage(url).then(
+      (l) => {
+        img.src = l.src;
+        el.classList.remove("is-loading");
+      },
+      (err: Error) => {
+        el.classList.remove("is-loading");
+        el.classList.add("is-missing");
+        img.remove();
+        el.textContent = `${this.src} (${err.message})`;
+      },
+    );
+    el.title = this.src;
     return el;
   }
   ignoreEvent() {
     return false;
+  }
+}
+
+/** Text drawn in place of source: a character LaTeX prints differently, a macro's expansion. */
+export class TextWidget extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly cls = "",
+    readonly title = "",
+  ) {
+    super();
+  }
+  eq(o: TextWidget) {
+    return o.text === this.text && o.cls === this.cls && o.title === this.title;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    if (this.cls) el.className = this.cls;
+    el.textContent = this.text;
+    if (this.title) el.title = this.title;
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** A small chip: a citation, a reference, a label, an input file. */
+export class ChipTextWidget extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly cls: string,
+    readonly title: string,
+    readonly onClick?: (view: EditorView, e: MouseEvent) => void,
+  ) {
+    super();
+  }
+  eq(o: ChipTextWidget) {
+    return o.text === this.text && o.cls === this.cls && o.title === this.title;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement("span");
+    el.className = this.cls;
+    el.textContent = this.text;
+    el.title = this.title;
+    if (this.onClick) {
+      el.setAttribute("role", "button");
+      el.addEventListener("mousedown", (e) => {
+        if (!(e.ctrlKey || e.metaKey) && !this.cls.includes("is-action")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.onClick!(view, e);
+      });
+    }
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** A collapsed block (the preamble, a run of comments) or rendered HTML (a table); click to open. */
+export class BlockWidget extends WidgetType {
+  constructor(
+    readonly key: string,
+    readonly html: string,
+    readonly cls: string,
+    readonly title: string,
+    readonly onOpen: (view: EditorView) => void,
+  ) {
+    super();
+  }
+  eq(o: BlockWidget) {
+    return o.key === this.key && o.html === this.html && o.cls === this.cls;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement("div");
+    el.className = this.cls;
+    el.innerHTML = this.html;
+    el.title = this.title;
+    el.setAttribute("role", "button");
+    el.addEventListener("mousedown", (e) => {
+      if ((e.target as HTMLElement).closest("a")) return;
+      e.preventDefault();
+      this.onOpen(view);
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
   }
 }
 

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { changeDelta, isSuggestion, type Change, type DocStats, type Parsed } from "../../core/index.ts";
+import { changeAmount, isSuggestion, type Change, type DocStats, type Parsed } from "../../core/index.ts";
 import { authorOf, authorTone, commentContext, isFeedItem, isHumanAuthor, threadOf } from "../lib/changes.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { renderNote } from "../lib/inline.ts";
@@ -62,7 +62,7 @@ const show = (s: string) => s.replace(/\n/g, " ¶ ");
 
 function Reference({ c, src }: { c: Change; src: string }) {
   if (c.kind === "comment") {
-    const ctx = commentContext(src, c);
+    const ctx = commentContext(src, c, controller.lang);
     return (
       <div className="text-[12.5px] leading-[1.55]">
         <div className="rl-label mb-0.5">General comment</div>
@@ -254,7 +254,9 @@ export const FeedCard = memo(function FeedCard({
   const thread = threadOf(c);
   const by = authorOf(c);
   const k = KIND[c.kind];
-  const delta = changeDelta(c, ctx.eol);
+  const unit = ctx.stats?.config.unit ?? "chars";
+  const unitName = unit === "words" ? "Words" : "Characters";
+  const delta = changeAmount(c, unit, ctx.eol, controller.lang);
   const sec = ctx.sectionOf(c);
   const limit = ctx.stats?.config.limit ?? null;
   const tone = sec && limit ? budgetTone(sec.counted, limit) : "none";
@@ -289,14 +291,14 @@ export const FeedCard = memo(function FeedCard({
         <div className="mt-2 flex items-center gap-2 text-[11px]">
           <span
             className={cx("tnum rounded px-1.5 py-[1px] font-semibold", delta > 0 ? "bg-ins-bg text-ins" : delta < 0 ? "bg-del-bg text-del" : "bg-hover text-muted")}
-            data-tip="Characters this change adds when accepted"
+            data-tip={`${unitName} this change adds when accepted`}
           >
             {signed(delta)}
           </span>
           {sec && limit ? (
             <span
               className="tnum truncate text-subtle"
-              data-tip={`${sec.title}: characters without → with this change (other suggestions accepted)`}
+              data-tip={`${sec.title}: ${unitName.toLowerCase()} without → with this change (other suggestions accepted)`}
             >
               {fmt(sec.counted - delta)} → <b className={cx("font-semibold", tone === "over" ? "text-err" : tone === "warn" ? "text-warn" : "text-fg")}>{fmt(sec.counted)}</b> / {fmt(limit)}
             </span>

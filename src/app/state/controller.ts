@@ -26,6 +26,7 @@ import {
   escapeCell,
   findTables,
   formatTable,
+  langOf,
   originalText,
   parse,
   reject,
@@ -36,6 +37,7 @@ import {
   suggestRowInsert,
   writeConfig,
   type Config,
+  type Lang,
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type SaveReason } from "../lib/api.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
@@ -49,13 +51,16 @@ import {
   type InlineFormat,
   type LineFormat,
 } from "../lib/format.ts";
+import { forgetImages, setAssetDoc } from "../lib/pdfimage.ts";
 import { getSettings, loadFileState, saveFileState } from "../lib/settings.ts";
+import { texFigure, texInsertEnv, texSetColor, texTable, texToggleInline, texToggleLines, texWrapLink, type TexLine } from "../lib/texformat.ts";
 import { minimalChanges } from "../lib/textdiff.ts";
 import { toast } from "../lib/toast.ts";
 import { basename } from "../lib/util.ts";
 import { setActive, setFresh } from "../editor/critic.ts";
 import { widgetHost, type TableAction } from "../editor/host.ts";
 import { toggleRawTable } from "../editor/livePreview.ts";
+import { setTexProject, texInfoField } from "../editor/texState.ts";
 import {
   documentExtensions,
   livePreviewMode,
@@ -93,6 +98,7 @@ type Events = {
   openThread: { id: number };
   openBudget: Record<string, never>;
   update: { view: EditorView };
+  openFile: { path: string };
 };
 
 const EMPTY: DocSnapshot = {
@@ -161,6 +167,9 @@ export class Controller implements EditorHost {
     widgetHost.toggleTask = (_view, pos) => this.toggleTask(pos);
     widgetHost.tableAction = (_view, index, action) => this.tableAction(index, action);
     widgetHost.tableCell = (_view, index, row, col, text) => this.tableCell(index, row, col, text);
+    widgetHost.docPath = () => this.snap.path;
+    widgetHost.openFile = (path) => this.emit("openFile", { path });
+    setAssetDoc(() => this.snap.path);
 
     window.addEventListener("pagehide", () => this.flushOnExit());
   }
@@ -226,6 +235,11 @@ export class Controller implements EditorHost {
     return this.docView.state.doc.toString();
   }
 
+  /** The open document's language, from its extension. */
+  get lang(): Lang {
+    return langOf(this.snap.path);
+  }
+
   // ---------------------------------------------------------------- views
 
   private mirror(trs: readonly Transaction[], other: EditorView) {
@@ -271,24 +285,98 @@ export class Controller implements EditorHost {
 
   private activeAtCursor(view: EditorView) {
     const pos = view.state.selection.main.head;
-    const c = changeAt(parse(view.state.doc.toString()), pos);
+    const c = changeAt(parse(view.state.doc.toString(), this.lang), pos);
     if (c && c.id !== this.snap.active) this.setActive(c.id);
   }
 
   /** Both editors at the same text, history reset (a newly opened file). */
   private resetViews(text: string) {
-    this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup) }));
-    this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this) }));
+    const lang = this.lang;
+    this.docView.setState(EditorState.create({ doc: text, extensions: documentExtensions(this, this.showMarkup, lang) }));
+    this.srcView.setState(EditorState.create({ doc: text, extensions: sourceExtensions(this, lang) }));
+    this.previewView.setState(EditorState.create({ doc: "", extensions: previewExtensions(lang) }));
+    if (this.project) this.pushProject();
   }
 
   setShowMarkup(on: boolean) {
     this.showMarkup = on;
-    this.docView.dispatch({ effects: renderMode.reconfigure(on ? rawMode() : livePreviewMode()) });
+    this.docView.dispatch({ effects: renderMode.reconfigure(on ? rawMode(this.lang) : livePreviewMode()) });
   }
 
   showPreview(text: string) {
     if (this.previewView.state.doc.toString() === text) return;
-    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions() }));
+    this.previewView.setState(EditorState.create({ doc: text, extensions: previewExtensions(this.lang) }));
+    if (this.project) this.previewView.dispatch({ effects: setTexProject.of(this.project) });
+  }
+
+  // ---------------------------------------------------------------- LaTeX project
+
+  private project: import("../editor/texState.ts").TexProject | null = null;
+  private projectTimer: ReturnType<typeof setTimeout> | null = null;
+  private projectSeq = 0;
+
+  /** Read the LaTeX project from disk again (macros, labels and bibliography of every file in it). */
+  refreshProject(delay = 0) {
+    if (this.projectTimer) clearTimeout(this.projectTimer);
+    const path = this.snap.path;
+    if (!path || this.lang !== "latex") {
+      this.project = null;
+      return;
+    }
+    this.projectTimer = setTimeout(async () => {
+      const seq = ++this.projectSeq;
+      try {
+        const project = await api.texProject(path);
+        if (seq !== this.projectSeq || path !== this.snap.path) return;
+        this.project = project;
+        this.pushProject();
+      } catch {
+        // a project that cannot be read leaves the file's own macros and labels in use
+      }
+    }, delay);
+  }
+
+  private pushProject() {
+    const effects = [setTexProject.of(this.project)];
+    this.docView.dispatch({ effects });
+    this.previewView.dispatch({ effects });
+  }
+
+  /** The LaTeX project as last read (null for markdown). */
+  texProject() {
+    return this.project;
+  }
+
+  /** Headings as the outline shows them: from the LaTeX scan for `.tex`. */
+  texHeadings() {
+    return this.docView.state.field(texInfoField, false)?.headings ?? [];
+  }
+
+  /** Upload a pasted or dropped image next to the document and reference it at `pos`. */
+  pasteImage(file: File, view: EditorView, pos: number) {
+    const path = this.snap.path;
+    if (!path) return;
+    const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+    const base = file.name && file.name !== "image.png" ? file.name.replace(/\.[^.]+$/, "") : `pasted-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "")}`;
+    const name = `${base.replace(/[^\w.-]+/g, "-").slice(0, 60) || "image"}.${ext}`;
+    api.uploadAsset(path, name, file).then(
+      ({ ref }) => {
+        if (path !== this.snap.path) return;
+        const src = view.state.doc.toString();
+        const at = Math.min(pos, src.length);
+        const lead = at === 0 ? "" : src[at - 1] !== "\n" ? "\n\n" : at > 1 && src[at - 2] !== "\n" ? "\n" : "";
+        const insert = `${lead}${this.lang === "latex" ? texFigure(ref) : `![](${ref.replace(/ /g, "%20")})`}\n`;
+        view.dispatch({
+          changes: { from: at, to: at, insert },
+          selection: EditorSelection.cursor(at + insert.length),
+          userEvent: "input.paste",
+          annotations: [reasonAnn.of("edit")],
+          scrollIntoView: true,
+        });
+        toast({ tone: "success", title: `Image saved as ${ref}` });
+      },
+      (err: Error) => toast({ tone: "error", title: "Could not save the image", body: err.message }),
+    );
   }
 
   setActive(id: number | null, opts: { scroll?: boolean; flash?: boolean } = {}) {
@@ -311,7 +399,7 @@ export class Controller implements EditorHost {
   }
 
   scrollToChange(id: number, flash = false) {
-    const c = parse(this.text).changes[id];
+    const c = parse(this.text, this.lang).changes[id];
     if (!c) return;
     this.reveal(c.start);
     for (const view of [this.docView, this.srcView]) {
@@ -371,6 +459,15 @@ export class Controller implements EditorHost {
   /** Heading lines, as {line, from, to, level}. */
   headingLines(state: EditorState) {
     const out: { line: number; from: number; to: number; level: number; text: string }[] = [];
+    const tex = state.field(texInfoField, false);
+    if (tex) {
+      for (const h of tex.headings) {
+        const l = state.doc.lineAt(h.start);
+        if (out.length && out[out.length - 1].line === l.number) continue;
+        out.push({ line: l.number, from: l.from, to: l.to, level: h.level, text: l.text });
+      }
+      return out;
+    }
     let fence: string | null = null;
     for (let n = 1; n <= state.doc.lines; n++) {
       const l = state.doc.line(n);
@@ -472,6 +569,8 @@ export class Controller implements EditorHost {
       active: null,
     });
     this.restoreFolds(doc.path);
+    this.project = null;
+    this.refreshProject();
   }
 
   private connect(path: string) {
@@ -517,10 +616,12 @@ export class Controller implements EditorHost {
     this.version = doc.version;
     this.applyRemote(doc.text);
     this.set({ status: "live", dirty: false, conflict: null });
-    const summary = summarizeRemote(prev, doc.text);
+    const summary = summarizeRemote(prev, doc.text, this.lang);
     this.pulse(summary.fresh);
     this.emit("remote", { summary, prev, next: doc.text });
-    if (originalText(prev) !== originalText(doc.text)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
+    if (originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
+    forgetImages();
+    this.refreshProject(800);
   }
 
   private applyRemote(text: string) {
@@ -591,6 +692,7 @@ export class Controller implements EditorHost {
       this.savedText = text;
       const dirty = this.text !== text;
       this.set({ status: dirty ? "saving" : "saved", dirty, lastSaved: Date.now() });
+      if (this.lang === "latex") this.refreshProject(1500);
       if (this.savedTimer) clearTimeout(this.savedTimer);
       this.savedTimer = setTimeout(() => {
         if (this.snap.status === "saved") this.set({ status: "live" });
@@ -650,7 +752,7 @@ export class Controller implements EditorHost {
   showOutsideAsSuggestions() {
     const o = this.snap.outside;
     if (!o) return;
-    this.apply(diffToCritic(originalText(o.prev), cleanText(o.next)), "convert");
+    this.apply(diffToCritic(originalText(o.prev, this.lang), cleanText(o.next, this.lang)), "convert");
     this.set({ outside: null });
   }
 
@@ -671,35 +773,35 @@ export class Controller implements EditorHost {
   }
 
   accept(id: number) {
-    this.apply(accept(this.text, [id]), "accept");
+    this.apply(accept(this.text, [id], this.lang), "accept");
   }
   reject(id: number) {
-    this.apply(reject(this.text, [id]), "reject");
+    this.apply(reject(this.text, [id], this.lang), "reject");
   }
   acceptAll() {
-    this.apply(accept(this.text), "accept-all");
+    this.apply(accept(this.text, undefined, this.lang), "accept-all");
   }
   rejectAll() {
-    this.apply(reject(this.text), "reject-all");
+    this.apply(reject(this.text, undefined, this.lang), "reject-all");
   }
   /** Remove a comment thread (its highlight keeps its text). */
   resolveThread(id: number) {
-    this.apply(resolve(this.text, (c) => (c.id === id ? "accept" : "keep")), "comment");
+    this.apply(resolve(this.text, (c) => (c.id === id ? "accept" : "keep"), parse(this.text, this.lang)), "comment");
   }
   reply(id: number, note: string) {
-    this.apply(reply(this.text, id, clean(note), this.author()), "comment");
+    this.apply(reply(this.text, id, clean(note), this.author(), parse(this.text, this.lang)), "comment");
   }
   editNote(id: number, index: number, note: string) {
-    this.apply(editNote(this.text, id, index, clean(note)), "comment");
+    this.apply(editNote(this.text, id, index, clean(note), parse(this.text, this.lang)), "comment");
   }
   removeNote(id: number, index: number) {
-    this.apply(removeNote(this.text, id, index), "comment");
+    this.apply(removeNote(this.text, id, index, parse(this.text, this.lang)), "comment");
   }
   comment(from: number, to: number, note: string) {
-    this.apply(addComment(this.text, from, to, clean(note), this.author()), "comment");
+    this.apply(addComment(this.text, from, to, clean(note), this.author(), this.lang), "comment");
   }
   setConfig(config: Config) {
-    this.apply(writeConfig(this.text, config), "settings");
+    this.apply(writeConfig(this.text, config, this.lang), "settings");
   }
   convertLegacy() {
     this.apply(convertLegacy(this.text), "convert");
@@ -715,7 +817,8 @@ export class Controller implements EditorHost {
     const src = state.doc.toString();
     const { from, to } = range ?? state.selection.main;
     let r: FormatResult;
-    switch (name) {
+    if (this.lang === "latex") r = this.texFormat(src, from, to, name, arg);
+    else switch (name) {
       case "bold":
       case "italic":
       case "strike":
@@ -759,6 +862,40 @@ export class Controller implements EditorHost {
       scrollIntoView: true,
     });
     view.focus();
+  }
+
+  /** The LaTeX form of a formatting command. */
+  private texFormat(src: string, from: number, to: number, name: FormatName, arg?: string | { rows: number; cols: number }): FormatResult {
+    switch (name) {
+      case "bold":
+      case "italic":
+      case "strike":
+      case "code":
+      case "math":
+        return texToggleInline(src, from, to, name);
+      case "link":
+        return texWrapLink(src, from, to, typeof arg === "string" ? arg : "https://");
+      case "color":
+        return texSetColor(src, from, to, typeof arg === "string" ? arg : null);
+      case "codeblock":
+        return texInsertEnv(src, from, to, "verbatim", "code");
+      case "mathblock":
+        return texInsertEnv(src, from, to, "equation", "x^2");
+      case "hr":
+        return texInsertEnv(src, from, from, "center", "\\rule{0.5\\linewidth}{0.4pt}");
+      case "table": {
+        const size = typeof arg === "object" ? arg : { rows: 2, cols: 3 };
+        const t = texTable(size.rows, size.cols);
+        const lead = from === 0 ? "" : src[from - 1] !== "\n" ? "\n\n" : from > 1 && src[from - 2] !== "\n" ? "\n" : "";
+        const after = from >= src.length ? "" : src[from] !== "\n" ? "\n\n" : "\n";
+        const at = from + lead.length + t.select[0];
+        return { edits: [{ from, to: from, insert: lead + t.text + after }], anchor: at, head: at + (t.select[1] - t.select[0]) };
+      }
+      case "task":
+        return { edits: [], anchor: from, head: to };
+      default:
+        return texToggleLines(src, from, to, name as TexLine);
+    }
   }
 
   /** Replace [from, to) as the user would by typing (so suggesting mode applies). */
@@ -836,7 +973,7 @@ export class Controller implements EditorHost {
 
   /** The whole document as it would be submitted. */
   cleanText(): string {
-    return cleanText(this.text);
+    return cleanText(this.text, this.lang);
   }
 }
 

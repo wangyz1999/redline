@@ -2,18 +2,24 @@
  * The three editors on the page, all CodeMirror over the same text:
  *
  *   document  live preview (the main surface; owns the undo history)
- *   source    raw markdown with CriticMarkup tinted, gutters and folding
+ *   source    raw markdown or LaTeX with CriticMarkup tinted, gutters and folding
  *   preview   read-only live preview for Final / Original / history versions
+ *
+ * Each takes the document's language: markdown, or LaTeX (`.tex`), which swaps the parser,
+ * the highlighting, the folding and the live preview's rendering.
  */
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   HighlightStyle,
+  StreamLanguage,
   codeFolding,
   foldGutter,
   foldKeymap,
+  foldService,
   syntaxHighlighting,
 } from "@codemirror/language";
+import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import {
@@ -28,11 +34,13 @@ import {
   type Command,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { findTables, isSuggestion } from "../../core/index.ts";
+import { findTables, isSuggestion, type Lang } from "../../core/index.ts";
 import { threadOf } from "../lib/changes.ts";
 import { I, svg } from "../lib/icons.tsx";
 import { changeGutter, criticDecorations, criticField, mathTint } from "./critic.ts";
+import { docLang } from "./langFacet.ts";
 import { livePreview } from "./livePreview.ts";
+import { texInfoField, texOpenField, texProjectField } from "./texState.ts";
 import { deleteAcrossMarkup, protectMarkup, suggestingFilter, type SuggestHost } from "./suggesting.ts";
 
 export interface EditorHost extends SuggestHost {
@@ -40,6 +48,8 @@ export interface EditorHost extends SuggestHost {
   command(name: string, view: EditorView): boolean;
   undo(): boolean;
   redo(): boolean;
+  /** An image pasted or dropped into the document: upload it and insert a reference at `pos`. */
+  pasteImage(file: File, view: EditorView, pos: number): void;
 }
 
 export const mdHighlight = HighlightStyle.define([
@@ -57,6 +67,57 @@ export const mdHighlight = HighlightStyle.define([
   { tag: t.quote, color: "var(--fg-muted)" },
   { tag: [t.comment, t.meta, t.angleBracket, t.tagName, t.attributeName, t.attributeValue], color: "var(--fg-subtle)" },
 ]);
+
+export const texHighlight = HighlightStyle.define([
+  { tag: t.tagName, color: "var(--accent)" },
+  { tag: [t.atom, t.typeName], color: "var(--code-fg)" },
+  { tag: [t.keyword, t.special(t.variableName)], color: "var(--fg-muted)" },
+  { tag: t.comment, color: "var(--fg-subtle)", fontStyle: "italic" },
+  { tag: [t.bracket, t.number], color: "var(--fg-subtle)" },
+]);
+
+/** Sections fold to the next heading of the same or a higher level. */
+const texFolding = foldService.of((state, lineStart, lineEnd) => {
+  if (state.facet(docLang) !== "latex") return null;
+  const info = state.field(texInfoField, false);
+  if (!info) return null;
+  const i = info.headings.findIndex((h) => h.start >= lineStart && h.start <= lineEnd);
+  if (i < 0) return null;
+  const h = info.headings[i];
+  const next = info.headings.slice(i + 1).find((o) => o.level <= h.level);
+  const docEnd = info.scan.docEnd;
+  let end = next ? state.doc.lineAt(next.start).from - 1 : docEnd !== null && docEnd > lineEnd ? state.doc.lineAt(docEnd).from - 1 : state.doc.length;
+  while (end > lineEnd && /\s/.test(state.doc.sliceString(end - 1, end))) end--;
+  return end > lineEnd ? { from: lineEnd, to: end } : null;
+});
+
+/** What a document's language brings: its parser and what the editors know about it. */
+function language(lang: Lang): Extension[] {
+  if (lang === "latex") return [docLang.of("latex"), StreamLanguage.define(stex), texProjectField, texInfoField, texOpenField, texFolding];
+  return [docLang.of("markdown"), markdown({ base: markdownLanguage }), texOpenField];
+}
+
+/** Images pasted or dropped into the editor are uploaded next to the document. */
+function imageDrops(host: EditorHost): Extension {
+  const images = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(f.type));
+  return EditorView.domEventHandlers({
+    paste(e, view) {
+      const files = images(e.clipboardData?.files);
+      if (!files.length || view.state.readOnly) return false;
+      e.preventDefault();
+      for (const f of files) host.pasteImage(f, view, view.state.selection.main.head);
+      return true;
+    },
+    drop(e, view) {
+      const files = images(e.dataTransfer?.files);
+      if (!files.length || view.state.readOnly) return false;
+      e.preventDefault();
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
+      for (const f of files) host.pasteImage(f, view, pos);
+      return true;
+    },
+  });
+}
 
 const call = (host: EditorHost, name: string): Command => (view) => host.command(name, view);
 
@@ -90,8 +151,9 @@ function foldSummary(state: EditorState, range: { from: number; to: number }): s
     .split(/\n[ \t]*\n/)
     .map((b) => b.trim())
     .filter(Boolean);
-  const tables = findTables(text).length;
-  const heads = blocks.filter((b) => /^#{1,6}\s/.test(b)).length;
+  const tex = state.facet(docLang) === "latex";
+  const tables = tex ? (text.match(/\\begin\s*\{(table|figure)\*?\}/g) ?? []).length : findTables(text).length;
+  const heads = blocks.filter((b) => (tex ? /^\\(sub)*section\*?\s*[[{]/ : /^#{1,6}\s/).test(b)).length;
   const paras = Math.max(0, blocks.length - tables - heads);
   const { changes } = state.field(criticField).parsed;
   const inside = changes.filter((c) => c.start >= range.from && c.start < range.to);
@@ -100,7 +162,7 @@ function foldSummary(state: EditorState, range: { from: number; to: number }): s
   const p = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const parts = [];
   if (paras) parts.push(p(paras, "paragraph"));
-  if (tables) parts.push(p(tables, "table"));
+  if (tables) parts.push(p(tables, tex ? "float" : "table"));
   if (heads) parts.push(p(heads, "subsection"));
   if (sug) parts.push(p(sug, "suggestion"));
   if (com) parts.push(p(com, "comment"));
@@ -124,13 +186,13 @@ const docFolding = codeFolding({
 /** Live preview or raw markup (the "Show markup" switch). */
 export const renderMode = new Compartment();
 export const livePreviewMode = () => livePreview();
-export const rawMode = () => [criticDecorations, syntaxHighlighting(mdHighlight), mathTint];
+export const rawMode = (lang: Lang = "markdown") => [criticDecorations, syntaxHighlighting(lang === "latex" ? texHighlight : mdHighlight), mathTint];
 
-export function documentExtensions(host: EditorHost, raw = false): Extension[] {
+export function documentExtensions(host: EditorHost, raw = false, lang: Lang = "markdown"): Extension[] {
   return [
+    language(lang),
     criticField,
-    markdown({ base: markdownLanguage }),
-    renderMode.of(raw ? rawMode() : livePreviewMode()),
+    renderMode.of(raw ? rawMode(lang) : livePreviewMode()),
     history(),
     drawSelection(),
     dropCursor(),
@@ -147,14 +209,16 @@ export function documentExtensions(host: EditorHost, raw = false): Extension[] {
     keymap.of([...foldKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
     protectMarkup(host),
     suggestingFilter(host),
+    imageDrops(host),
     placeholder("Start writing…"),
     EditorView.scrollMargins.of(() => ({ top: 48, bottom: 96 })),
     EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Document", autocorrect: "on" }),
   ];
 }
 
-export function sourceExtensions(host: EditorHost): Extension[] {
+export function sourceExtensions(host: EditorHost, lang: Lang = "markdown"): Extension[] {
   return [
+    language(lang),
     criticField,
     criticDecorations,
     changeGutter,
@@ -168,8 +232,7 @@ export function sourceExtensions(host: EditorHost): Extension[] {
       },
     }),
     codeFolding(),
-    markdown({ base: markdownLanguage }),
-    syntaxHighlighting(mdHighlight),
+    syntaxHighlighting(lang === "latex" ? texHighlight : mdHighlight),
     mathTint,
     drawSelection(),
     dropCursor(),
@@ -188,14 +251,15 @@ export function sourceExtensions(host: EditorHost): Extension[] {
       indentWithTab,
     ]),
     suggestingFilter(host),
-    EditorView.contentAttributes.of({ spellcheck: "false", "aria-label": "Markdown source" }),
+    imageDrops(host),
+    EditorView.contentAttributes.of({ spellcheck: "false", "aria-label": lang === "latex" ? "LaTeX source" : "Markdown source" }),
   ];
 }
 
-export function previewExtensions(): Extension[] {
+export function previewExtensions(lang: Lang = "markdown"): Extension[] {
   return [
+    language(lang),
     criticField,
-    markdown({ base: markdownLanguage }),
     livePreview(),
     EditorView.lineWrapping,
     docFolding,
