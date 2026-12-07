@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "chokidar": "^6.0.0",
+    "dompurify": "^3.5.1",
     "fflate": "^0.8.3"
   },
   "devDependencies": {

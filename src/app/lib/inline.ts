@@ -6,6 +6,7 @@
 import MarkdownIt from "markdown-it";
 import katexPlugin from "@vscode/markdown-it-katex";
 import katex from "katex";
+import DOMPurify from "dompurify";
 import { parse } from "../../core/index.ts";
 
 const notes = new MarkdownIt({ html: false, linkify: true });
@@ -23,22 +24,13 @@ for (const md of [notes, cells]) {
   };
 }
 
-const DANGEROUS = "script,iframe,object,embed,link,meta,base,form,style,frame,frameset,noscript,template,textarea,input,button,select";
-
+/**
+ * HTML from a document (a table cell's inline HTML, copied text) made safe to draw: scripts,
+ * event handlers and script URLs go. The text may come from anyone who can suggest, so this
+ * is DOMPurify, not a hand-written filter.
+ */
 export function sanitizeHtml(html: string): string {
-  const t = document.createElement("template");
-  t.innerHTML = html;
-  t.content.querySelectorAll(DANGEROUS).forEach((e) => e.remove());
-  t.content.querySelectorAll("*").forEach((el) => {
-    for (const a of [...el.attributes]) {
-      const name = a.name.toLowerCase();
-      if (name.startsWith("on") || name === "srcdoc") el.removeAttribute(a.name);
-      else if (["href", "src", "xlink:href", "action", "formaction"].includes(name) && /^\s*(javascript|vbscript|data:text\/html)/i.test(a.value)) {
-        el.removeAttribute(a.name);
-      }
-    }
-  });
-  return t.innerHTML;
+  return DOMPurify.sanitize(html, { SANITIZE_NAMED_PROPS: true });
 }
 
 export function renderNote(text: string): string {
