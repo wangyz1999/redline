@@ -1,6 +1,6 @@
 # redline rules for agents
 
-A person is reviewing this markdown file in redline, a page that shows the file live and
+A person is reviewing this markdown or LaTeX file in redline, a page that shows the file live and
 lets them accept or reject each of your suggestions and leave comments for you. The file
 on disk is the only shared state: you write suggestions and replies into it with ordinary
 file edits, and the page updates as soon as you save.
@@ -58,16 +58,36 @@ two characters, as OpenReview does. Counts are of the clean text (all suggestion
 Check before and after you suggest: `redline count FILE`. When trimming to a limit, show the
 saving in the comment: `{>>@claude: -38 chars<<}`.
 
+## LaTeX files (`.tex`)
+
+The same markup works in a `.tex` file; the page draws the LaTeX as the paper prints it.
+Suggest only in the text, never in the structure:
+
+- **Only prose and math inside one paragraph.** Never put markup inside the arguments of
+  `\cite{}`, `\ref{}`, `\label{}`, `\includegraphics{}` or `\input{}`; across `$`, `&`
+  or `\\`; or around `\begin{...}` / `\end{...}`. To change a citation key, replace
+  the whole command: `{~~\cite{a}~>\cite{b}~~}`.
+- **Keep braces balanced on both sides** of every suggestion: `\textbf{new}` inside
+  `{++ ++}` is fine, `{++\textbf{++}` is not.
+- **No `%` in comments**: LaTeX reads it as the start of a comment.
+- A preamble comment sets the budget: `% redline: limit=250 unit=words sections=h1` counts
+  the words of the printed text, the abstract and each `\section` on its own.
+- The file only compiles once its markup is gone. `redline compile FILE` builds the
+  project with suggestions accepted (and `--tracked` to mark them with the `changes`
+  package), and lists LaTeX errors with their file and line.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `redline count FILE` | chars per section against the limit (`--json` available) |
+| `redline count FILE` | chars (or words) per section against the limit (`--json` available) |
 | `redline list FILE` | open suggestions and comment threads with ids and char deltas |
 | `redline clean FILE [SECTION]` | the text with everything accepted, comments removed |
 | `redline reply FILE ID TEXT --as claude` | reply under a change or comment |
 | `redline suggest FILE REVISED` | turn a revised copy into word-level suggestions on FILE |
 | `redline accept/reject FILE ID...` | only when the person asks you to |
+| `redline compile FILE [--tracked]` | LaTeX: build the project, report errors and undefined refs |
+| `redline export FILE --changes -o OUT` | LaTeX: write a copy with `\added`/`\deleted` marks |
 
 `redline suggest` is the easy path for a large rewrite: write the revised text to a
 scratch file, then let redline mark the differences word by word. It refuses a file that

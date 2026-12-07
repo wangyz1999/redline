@@ -1,6 +1,6 @@
 ---
 name: redline
-description: Suggest edits and answer review comments in a markdown file the person is reviewing in redline (CriticMarkup suggestions, comment threads, character budgets). Use when the person asks you to suggest edits, revise with tracked changes, address or reply to their comments, trim to a character limit, or mentions redline.
+description: Suggest edits and answer review comments in a markdown or LaTeX (.tex) file the person is reviewing in redline (CriticMarkup suggestions, comment threads, character budgets). Use when the person asks you to suggest edits, revise with tracked changes, address or reply to their comments, trim to a character limit, or mentions redline.
 ---
 
 # redline
@@ -21,5 +21,9 @@ through the file itself.
    `redline suggest FILE REVISED` to turn it into word-level suggestions.
 5. Run `redline count FILE` again and finish with one line: how many suggestions and
    replies you made and where each limited section stands.
+
+In a `.tex` file, suggest only inside prose and math: no markup inside `\cite{}`, `\ref{}`
+or `\label{}`, across `$`, `&` or `\\`, or around `\begin`/`\end`; keep braces balanced;
+no `%` in comments. `redline compile FILE` checks that the paper still builds.
 
 If `redline` is not on the PATH, it lives in the redline repo: `node <repo>/dist-node/cli/index.js`.

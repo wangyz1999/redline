@@ -1,7 +1,7 @@
 # redline
 
-Review an AI agent's suggested edits to a markdown file, the way you review tracked changes
-in a docs app, while the file stays plain markdown on disk.
+Review an AI agent's suggested edits to a markdown or LaTeX file, the way you review tracked
+changes in a docs app, while the file stays plain markdown (or plain `.tex`) on disk.
 
 You ask your agent (Claude Code, Codex, ...) to suggest edits. It writes them into the file as
 **CriticMarkup**. redline shows the file live in the browser, rendered, with every suggestion
@@ -71,10 +71,45 @@ In the page:
 | `a` / `r` / `e` / `c` | accept, reject, resolve, reply |
 | `Ctrl+Shift+E` | Editing / Suggesting |
 | `Ctrl+Alt+M` | comment on the selection |
-| `Alt+1` / `2` / `3` | Document / Split / Markdown view |
+| `Alt+1` / `2` / `3` / `4` | Document / Split / Markdown (or LaTeX) view; PDF beside the document (LaTeX) |
 | `Ctrl+Shift+B`, `Ctrl+.` | left panel, right panel |
 | `Ctrl+Z`, `Ctrl+S` | undo any action (accepts included), save now |
 | `?` | help |
+
+### LaTeX papers
+
+Open a `.tex` file the same way (`redline paper/main.tex`). The suggestions go in the `.tex`
+itself, and the page draws it as the paper prints it, with no conversion and nothing to
+round-trip:
+
+- sections numbered, the abstract set apart, `\textbf`/`\emph` and your own macros applied,
+  math through KaTeX with your `\newcommand`s, equations numbered;
+- `\cite` as the bibliography prints it (`Wang et al. (2025)`, from the project's `.bib`),
+  `\ref` as the number it resolves to, unknown keys flagged;
+- figures shown (PDF figures drawn by pdf.js), tables drawn from their `tabular`;
+- the preamble, commented-out runs and tables fold into cards; a click opens the source;
+- an `\input` file opens with Ctrl+click. Macros, labels and the bibliography come from the
+  whole project (the root found through `\documentclass`, a `% !TEX root` comment, or the
+  file that inputs this one).
+
+**PDF** (`Alt+4`) compiles the project with `latexmk` beside the document: read-only, every
+suggestion as if accepted, no comments. Review and comments stay in the editor. Compile errors
+link to their line. It needs a TeX installation; the rest of redline does not.
+
+**Export** gives the clean `.tex`, or a copy with suggestions as `\added`, `\deleted` and
+`\replaced` of the `changes` package for coauthors who review in a PDF
+(`redline export main.tex --changes -o tracked.tex`).
+
+Budgets count the words or characters of the printed text, the abstract and each section on
+its own: `% redline: limit=250 unit=words sections=h1`.
+
+### Blog posts
+
+Markdown with YAML front matter (a Medium, Substack or static-site post) shows the front
+matter as a card, and images by relative path. Paste or drop an image into the page and it is
+saved in `images/` next to the file. **Export → Copy as rich text** puts the post on the
+clipboard formatted, suggestions accepted, front matter and comments left out, images
+embedded, ready to paste into Medium.
 
 ### Budgets
 
@@ -98,7 +133,7 @@ lines, paragraphs on one line when line breaks count double, and more
 |---|---|
 | `redline [FILE]` | open the page (`--port`, `--no-open`) |
 | `redline rules` | the protocol agents follow |
-| `redline count FILE` | characters per section against the limit (`--json`) |
+| `redline count FILE` | characters (or words) per section against the limit (`--json`) |
 | `redline list FILE` | open suggestions and comment threads with ids (`--json`) |
 | `redline clean FILE [SECTION]` | the text with every suggestion accepted, comments removed |
 | `redline accept\|reject FILE ID...\|--all` | decide suggestions |
@@ -107,6 +142,8 @@ lines, paragraphs on one line when line breaks count double, and more
 | `redline suggest FILE REVISED` | turn a revised copy into word-level suggestions |
 | `redline diff BEFORE AFTER` | print a word diff as CriticMarkup |
 | `redline convert FILE` | convert older `<del>`/colored-`<span>` HTML annotations |
+| `redline compile FILE [--tracked]` | LaTeX: build the project, list errors and undefined refs |
+| `redline export FILE --changes [-o OUT]` | LaTeX: a copy with `changes`-package marks |
 | `redline skill [--install]` | the Claude Code skill |
 
 ## Syntax
@@ -119,7 +156,8 @@ lines, paragraphs on one line when line breaks count double, and more
 | `{==text==}{>>comment<<}` | comment on text |
 | `{>>@name: comment<<}` | comment with an author; several in a row form a thread |
 
-Markup inside code spans and fenced code is left alone.
+Markup inside code spans and fenced code is left alone (in LaTeX: inside `\verb` and
+verbatim environments).
 
 ## Develop
 
