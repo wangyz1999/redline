@@ -10,11 +10,11 @@ follow when they *use* redline (printed by `redline rules`).
 
 | Path | What |
 |---|---|
-| `src/core/` | Pure TypeScript shared by the page, the CLI and the tests: `critic.ts` (parse, accept/reject, comments), `suggest.ts` (suggesting mode), `count.ts` (budgets and the `<!-- redline: -->` / `% redline:` settings), `render.ts` (sentinels for annotated rendering), `diff.ts` (word diff to CriticMarkup), `table.ts`, `locate.ts`, `legacy.ts`; for LaTeX `lang.ts` (language by extension), `tex.ts` (scanner, macros, numbering), `texrender.ts` (print tree, plain text), `bib.ts` (BibTeX, citation labels), `texnav.ts` (what a label points at, where it is used, macro definitions, close keys), `texexport.ts` (`changes` package export). No DOM, no Node APIs. |
-| `src/server/` | `api.ts` (HTTP API, live updates over SSE, localhost only), `store.ts` (recent files and history under `~/.redline`), `serve.ts` (standalone server), `tex.ts` (LaTeX project: root, macros, labels, bibliography, assets, latexmk builds in `~/.redline/build`). |
-| `src/cli/` | The `redline` command. |
-| `src/app/` | The React page (Vite, Tailwind v4, CodeMirror 6, markdown-it, KaTeX, Font Awesome). |
-| `agent/` | `RULES.md` and the Claude Code skill `SKILL.md`. |
+| `src/core/` | Pure TypeScript shared by the page, the CLI and the tests: `critic.ts` (parse, accept/reject, comments), `suggest.ts` (suggesting mode), `count.ts` (budgets and the `<!-- redline: -->` / `% redline:` settings), `render.ts` (sentinels for annotated rendering), `diff.ts` (word diff to CriticMarkup), `table.ts`, `locate.ts`, `legacy.ts`; for LaTeX `lang.ts` (language by extension), `tex.ts` (scanner, macros, numbering), `texrender.ts` (print tree, plain text), `bib.ts` (BibTeX, citation labels), `texnav.ts` (what a label points at, where it is used, macro definitions, close keys), `texexport.ts` (`changes` package export); for the page's setup `ui.ts` (the registry of settings and commands, layers, actions), `profiles.ts` (profiles, detection, tips, budget visibility), `uistate.ts` (the shapes the API sends). No DOM, no Node APIs. |
+| `src/server/` | `api.ts` (HTTP API, live updates over SSE, localhost only), `store.ts` (recent files and history under `~/.redline`), `serve.ts` (standalone server), `tex.ts` (LaTeX project: root, macros, labels, bibliography, assets, latexmk builds in `~/.redline/build`), `ui.ts` (the page's setup on disk under `~/.redline/ui`: values and who set them, profiles, inbox, extension consent, page reports, `server.json`). |
+| `src/cli/` | The `redline` command: `index.ts`, `args.ts`, `ui.ts` (`context`, `ui`, `hint`, `ask`, `config`), `ext.ts`. |
+| `src/app/` | The React page (Vite, Tailwind v4, CodeMirror 6, markdown-it, KaTeX, Font Awesome). `lib/settings.ts` reads and writes the setup through the API, `lib/commands.ts` runs commands by id, `lib/extensions.ts` loads extensions. |
+| `agent/` | `RULES.md`, the Claude Code skill `SKILL.md`, and `EXTENSIONS.md` (`redline ext docs`). |
 | `test/` | Vitest, pure logic. |
 | `example/demo.md` | Demo document with every kind of markup (a short blog post). Keep it unmodified. |
 
@@ -26,6 +26,13 @@ follow when they *use* redline (printed by `redline rules`).
   LaTeX reads ``` `` ``` as a quote, not a code span. The editors get it from the `docLang` facet.
 - The `.tex` file is the source of truth: the LaTeX preview only decorates it, it never converts.
 - Text crosses the API with LF; the server restores a file's CRLF and BOM on write.
+- Parity: a setting or command goes in the registry (`src/core/ui.ts`) with a label and a
+  description; a command also goes in `PAGE_COMMANDS` (`src/app/lib/commands.ts`) with a
+  handler in `App.tsx`. The Settings dialog, the palette, `redline ui schema` and
+  `redline ui set|run` all follow from it.
+- An agent never changes what the person set unless forced (`patchUi`, `setProfile`); an
+  extension runs only for the content hash the person turned on.
+- The API refuses requests from other sites (`crossSite`): keep it so for every new route.
 - Do not add network dependencies at runtime: fonts, icons and math render offline.
 - Keep the UI compact and clean: no helper sentences, explanations or secondary stats in panels, cards or dialogs. A label names a control; anything more goes in a tooltip (`data-tip`).
 - Before committing: `npm test`, `npm run typecheck`, `npm run build` all clean.

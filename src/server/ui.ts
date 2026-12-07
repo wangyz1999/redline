@@ -33,12 +33,13 @@ import {
   UI_SETTINGS,
   validateProfile,
   type Detection,
-  type PageSettings,
+  type InboxItem,
+  type PageReport,
   type Profile,
-  type Resolved,
-  type Tip,
+  type UiExtension,
   type UiLayer,
   type UiScope,
+  type UiState,
   type UiValue,
 } from "../core/index.js";
 import { HOME, fileKey, hashText, readJson, serial } from "./store.js";
@@ -104,10 +105,17 @@ export interface Patch {
   set?: Record<string, unknown>;
   unset?: string[];
   by: string;
+  /** An agent changing what the person set (only when the person asked it to). */
+  force?: boolean;
 }
 
-/** Change stored values. Every value is checked first; nothing is written when one is bad. */
-export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] } | { ok: false; error: string }> {
+export const isPerson = (by: string | undefined) => by === "user";
+
+/**
+ * Change stored values. Every value is checked first; nothing is written when one is bad, or
+ * when an agent would change a value the person set (unless `force`: the person asked).
+ */
+export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] } | { ok: false; error: string; owned?: string[] }> {
   if (p.scope === "file" && !p.file) return { ok: false, error: "a file is needed for file scope" };
   const set: Record<string, UiValue> = {};
   for (const [id, raw] of Object.entries(p.set ?? {})) {
@@ -117,12 +125,24 @@ export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] }
   }
   for (const id of p.unset ?? []) if (!UI_SETTINGS.some((s) => s.id === id)) return { ok: false, error: `no setting ${id}` };
   const target = p.scope === "file" ? fileLayerPath(p.file!) : SETTINGS();
-  const changes = await serial(target, async () => {
+  const global = p.scope === "file" && !isPerson(p.by) && !p.force ? await readGlobal() : null;
+  const r = await serial(target, async () => {
     const layer: UiLayer & Partial<FileLayer> = p.scope === "file" ? await readFileLayer(p.file!) : await readGlobal();
     const out: Change[] = [];
     const meta = (layer.meta ??= {});
+    if (!isPerson(p.by) && !p.force) {
+      const owned = [...Object.entries(set).filter(([id, v]) => layer.values[id] !== v).map(([id]) => id), ...(p.unset ?? []).filter((id) => layer.values[id] !== undefined)].filter(
+        (id) => isPerson(meta[id]?.by),
+      );
+      // a value for this file would hide the person's own preference just the same
+      if (p.scope === "file" && global)
+        for (const [id, v] of Object.entries(set))
+          if (layer.values[id] === undefined && global.values[id] !== undefined && global.values[id] !== v && isPerson(global.meta?.[id]?.by) && !owned.includes(id)) owned.push(id);
+      if (owned.length) return { owned, changes: [] as Change[] };
+    }
     for (const [id, v] of Object.entries(set)) {
-      if (layer.values[id] === v && meta[id]?.by === p.by) continue;
+      // the same value again changes nothing, except that the person can adopt an agent's value
+      if (layer.values[id] === v && (meta[id]?.by === p.by || !isPerson(p.by))) continue;
       out.push({ id, from: layer.values[id], to: v });
       layer.values[id] = v;
       meta[id] = { by: p.by, at: now() };
@@ -134,23 +154,38 @@ export async function patchUi(p: Patch): Promise<{ ok: true; changes: Change[] }
       delete meta[id];
     }
     if (out.length) await writeJsonAtomic(target, layer);
-    return out;
+    return { owned: null, changes: out };
   });
+  if (r.owned) return { ok: false, owned: r.owned, error: `the person set ${r.owned.join(", ")}; change ${r.owned.length > 1 ? "them" : "it"} only when they ask (--force)` };
+  const { changes } = r;
   if (changes.length) await log({ by: p.by, what: "settings", scope: p.scope, ...(p.file ? { file: path.resolve(p.file) } : {}), changes });
   return { ok: true, changes };
 }
 
-/** Choose a profile for a file (null: back to automatic). */
-export async function setProfile(file: string, id: string | null, by: string): Promise<void> {
+/**
+ * Choose a profile for a file (null: back to automatic). An agent does not replace the
+ * person's choice unless `force`; a profile that does not exist is refused.
+ */
+export async function setProfile(file: string, id: string | null, by: string, force = false): Promise<{ ok: true; from: string | null; changed: boolean } | { ok: false; error: string }> {
+  if (id) {
+    const known = allProfiles((await userProfiles()).profiles).map((p) => p.id);
+    if (!known.includes(id)) return { ok: false, error: `no profile ${id}; profiles: ${known.join(", ")}` };
+  }
   const target = fileLayerPath(file);
-  await serial(target, async () => {
+  const r = await serial(target, async () => {
     const layer = await readFileLayer(file);
+    const from = layer.profile ?? null;
+    if (from === id) return { from, changed: false };
+    if (!isPerson(by) && !force && from && isPerson(layer.profileBy)) return { error: `the person chose the ${from} profile for this file; change it only when they ask (--force)` };
     layer.profile = id;
     if (id) layer.profileBy = by;
     else delete layer.profileBy;
     await writeJsonAtomic(target, layer);
+    return { from, changed: true };
   });
-  await log({ by, what: "profile", file: path.resolve(file), profile: id ?? "auto" });
+  if ("error" in r) return { ok: false, error: r.error! };
+  if (r.changed) await log({ by, what: "profile", file: path.resolve(file), from: r.from ?? "auto", profile: id ?? "auto" });
+  return { ok: true, from: r.from, changed: r.changed };
 }
 
 // ---------------------------------------------------------------- profiles and CSS
@@ -184,24 +219,6 @@ export async function readUserCss(): Promise<string> {
 }
 
 // ---------------------------------------------------------------- inbox
-
-export interface InboxItem {
-  id: string;
-  kind: "hint" | "question";
-  text: string;
-  by: string;
-  at: string;
-  /** Shown only while this file is open. */
-  file?: string;
-  /** A hint's buttons. */
-  actions?: { label: string; command: string }[];
-  /** A question's answers; a choice without a command only tells the agent. */
-  choices?: { label: string; command?: string }[];
-  default?: string;
-  expires?: string;
-  answer?: { label: string; at: string; by: string };
-  dismissed?: string;
-}
 
 const INBOX_MAX = 100;
 const QUESTION_TTL = 24 * 3600 * 1000;
@@ -315,22 +332,10 @@ export function liveItems(items: InboxItem[], file?: string | null): InboxItem[]
 
 // ---------------------------------------------------------------- extensions
 
-export interface Extension {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  main: string;
-  style?: string;
-  dir: string;
-  hash: string;
-  /** on: runs in the page; new or changed: waits for the person; off: turned off. */
-  state: "on" | "new" | "changed" | "off";
-  error?: string;
-}
+export type Extension = UiExtension;
 
 interface ExtState {
-  [id: string]: { hash: string; enabled: boolean; at: string; error?: string };
+  [id: string]: { hash: string; enabled: boolean; at: string; error?: string; requested?: { by: string; at: string } };
 }
 
 const readExtState = () => readJson<ExtState>(EXT_STATE(), {});
@@ -361,7 +366,7 @@ export async function listExtensions(): Promise<Extension[]> {
     for (const f of [main, style]) if (f) h.update(await readFile(path.join(dir, f), "utf8").catch(() => ""));
     const hash = h.digest("hex").slice(0, 16);
     const s = state[id];
-    const st: Extension["state"] = !s ? "new" : s.hash !== hash ? (s.enabled ? "changed" : "off") : s.enabled ? "on" : "off";
+    const st: Extension["state"] = !s?.hash ? "new" : s.hash !== hash ? (s.enabled ? "changed" : "off") : s.enabled ? "on" : "off";
     out.push({
       id,
       name: typeof manifest.name === "string" ? manifest.name : id,
@@ -373,13 +378,14 @@ export async function listExtensions(): Promise<Extension[]> {
       hash,
       state: error ? "off" : st,
       ...(error || s?.error ? { error: error ?? s?.error } : {}),
+      ...(s?.requested && st !== "on" && !error ? { requested: s.requested } : {}),
     });
   }
   return out;
 }
 
-/** Turn an extension on (for its current content) or off. */
-export async function setExtension(id: string, enabled: boolean, error?: string): Promise<Extension | null> {
+/** Turn an extension on (for its current content) or off. Only the person turns one on. */
+export async function setExtension(id: string, enabled: boolean, error?: string, by = "user"): Promise<Extension | null> {
   const ext = (await listExtensions()).find((e) => e.id === id);
   if (!ext) return null;
   await serial(EXT_STATE(), async () => {
@@ -387,8 +393,25 @@ export async function setExtension(id: string, enabled: boolean, error?: string)
     state[id] = { hash: ext.hash, enabled, at: now(), ...(error ? { error } : {}) };
     await writeJsonAtomic(EXT_STATE(), state);
   });
-  await log({ by: "user", what: enabled ? "ext-enable" : "ext-disable", id, ...(error ? { error } : {}) });
-  return { ...ext, state: enabled ? "on" : "off" };
+  await log({ by, what: enabled ? "ext-enable" : "ext-disable", id, ...(error ? { error } : {}) });
+  const { requested: _, ...rest } = ext;
+  return { ...rest, state: enabled ? "on" : "off", ...(error ? { error } : {}) };
+}
+
+/** Ask the person to turn an extension on: the page shows the request; nothing runs until they agree. */
+export async function requestExtension(id: string, by: string): Promise<Extension | null> {
+  const ext = (await listExtensions()).find((e) => e.id === id);
+  if (!ext) return null;
+  if (ext.state === "on") return ext;
+  const requested = { by, at: now() };
+  await serial(EXT_STATE(), async () => {
+    const state = await readExtState();
+    // keeps the stored hash, so a request never turns anything on by itself
+    state[id] = { ...(state[id] ?? { hash: "", enabled: false, at: requested.at }), requested };
+    await writeJsonAtomic(EXT_STATE(), state);
+  });
+  await log({ by, what: "ext-request", id });
+  return { ...ext, requested };
 }
 
 /** A file of an extension that is on, or null. */
@@ -401,18 +424,6 @@ export async function extensionFile(id: string, rel: string): Promise<{ file: st
 }
 
 // ---------------------------------------------------------------- the page and the server
-
-export interface PageReport {
-  at: string;
-  path: string | null;
-  profile: string | null;
-  view: string;
-  panels: { left: boolean; right: boolean; leftTab: string; rightTab: string; budget: boolean };
-  theme: string;
-  mode: string;
-  docMode: string;
-  [k: string]: unknown;
-}
 
 export async function writeReport(r: Omit<PageReport, "at">): Promise<void> {
   await writeJsonAtomic(PAGE(), { ...r, at: now() });
@@ -431,21 +442,6 @@ export async function readServerInfo(): Promise<{ port: number; pid: number } | 
 }
 
 // ---------------------------------------------------------------- everything at once
-
-export interface UiState {
-  schema: { settings: typeof UI_SETTINGS; commands: typeof UI_COMMANDS };
-  values: Record<string, Resolved>;
-  settings: PageSettings;
-  profiles: { id: string; label: string; description?: string; source?: string }[];
-  profile: { id: string; label: string; how: "chosen" | "file" | "detected"; reasons: string[]; by?: string } | null;
-  detection: Detection | null;
-  budget: boolean;
-  tips: Tip[];
-  css: string;
-  extensions: Extension[];
-  inbox: InboxItem[];
-  errors: string[];
-}
 
 /**
  * The page's setup for a file (or for no file): values with their sources, the profile and
@@ -471,7 +467,14 @@ export async function uiState(file: string | null, text: string | null, detected
     detection = detected && choice.how === "detected" ? detected : choice.detection;
     active = choice.how === "detected" ? (profiles.find((p) => p.id === detection!.id) ?? choice.profile) : choice.profile;
     const reasons = choice.how === "detected" ? detection.reasons : choice.reasons;
-    profile = { id: active.id, label: active.label, how: choice.how, reasons, ...(choice.how === "chosen" && layer?.profileBy ? { by: layer.profileBy } : {}) };
+    profile = {
+      id: active.id,
+      label: active.label,
+      how: choice.how,
+      reasons,
+      ...(choice.how === "chosen" && layer?.profileBy ? { by: layer.profileBy } : {}),
+      ...(active.panels ? { panels: active.panels } : {}),
+    };
   }
   const values = resolveUi({ profile: active?.settings ?? null, global, file: layer });
   const limit = file && text !== null ? readConfig(text).config.limit : null;
@@ -492,3 +495,4 @@ export async function uiState(file: string | null, text: string | null, detected
 }
 
 export { formatOf };
+export type { InboxItem, PageReport, UiState };

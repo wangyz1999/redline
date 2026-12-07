@@ -2,7 +2,7 @@
  * The HTTP API between the page and the files on disk. Connect-style, so the same handler
  * runs inside the Vite dev server and inside the standalone `redline` server.
  *
- *   GET    /api/session                         { initial, home, version }
+ *   GET    /api/session                         { initial, home, version, pages }
  *   GET    /api/recent                          { files: RecentFile[] }
  *   DELETE /api/recent?path=                    forget one recent file
  *   POST   /api/open            {path}          Doc; adds it to recent files
@@ -27,9 +27,11 @@
  *
  *   GET    /api/ui?path=&fresh=1                UiState: values with sources, profile and why,
  *                                              budget panel, tips, CSS, extensions, inbox
- *   PATCH  /api/ui              {path?, scope?, set, unset, by}   scope global | file | auto
- *                                              (auto: each setting's own scope) { changes }
- *   POST   /api/ui/profile      {path, id, by}  choose a profile for the file (null: automatic)
+ *   PATCH  /api/ui              {path?, scope?, set, unset, by, force}   scope global | file | auto
+ *                                              (auto: each setting's own scope) { changes };
+ *                                              409 { owned } when an agent would change what
+ *                                              the person set (force: the person asked)
+ *   POST   /api/ui/profile      {path, id, by, force}  choose a profile for the file (null: automatic)
  *   POST   /api/ui/run          {command, arg, by}   the open pages run a command
  *   POST   /api/ui/report       {...}           the page says what it shows (ui/page.json)
  *   POST   /api/ui/hint         {text, actions, file, by}
@@ -37,7 +39,8 @@
  *   POST   /api/ui/answer       {id, label}     { item }
  *   POST   /api/ui/dismiss      {id}
  *   GET    /api/ui/events                       server-sent events: "ui" {what}, "run" {command, arg, by}
- *   POST   /api/ext/enable      {id}            /api/ext/disable {id, error}
+ *   POST   /api/ext/enable      {id}            /api/ext/disable {id, error}; the page's, for the person
+ *   POST   /api/ext/request     {id, by}        an agent asks the person to turn one on
  *   GET    /api/ext/<id>/<file>                 a file of an extension that is on
  *
  * A Word file is served as its working copy (server/docx.ts): the Doc's text is that
@@ -65,6 +68,7 @@ import {
   extensionFile,
   patchUi,
   PROFILES_DIR,
+  requestExtension,
   setExtension,
   setProfile,
   UI_DIR,
@@ -149,6 +153,8 @@ class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** More fields for the JSON body. */
+    public extra?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -201,6 +207,18 @@ function send(res: ServerResponse, status: number, body: unknown) {
 }
 
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+/**
+ * A request another site's page sent through the person's browser: browsers name the page's
+ * origin on cross-origin requests (even no-cors ones a plain form can make), so anything not
+ * from a local page is refused. The CLI sends no Origin.
+ */
+export function crossSite(headers: IncomingMessage["headers"]): boolean {
+  const origin = headers.origin;
+  if (origin !== undefined && (Array.isArray(origin) || !LOCAL_ORIGIN.test(origin))) return true;
+  return headers["sec-fetch-site"] === "cross-site";
+}
 
 /** A file being watched for the pages that have it open. */
 interface Watched {
@@ -328,6 +346,8 @@ export function createApi(options: ApiOptions = {}) {
           initial: options.initial ? path.resolve(options.initial) : null,
           home: HOME,
           version: VERSION,
+          // pages listening for the setup (open tabs), so the CLI knows whether `ui run` lands
+          pages: uiClients.size,
         });
 
       case "GET /api/recent":
@@ -534,8 +554,8 @@ export function createApi(options: ApiOptions = {}) {
           const s = Object.fromEntries(Object.entries(set).filter(([id]) => scopeOf(id) === scope));
           const u = unset.filter((id) => scopeOf(id) === scope);
           if (!Object.keys(s).length && !u.length) continue;
-          const r = await patchUi({ scope, file, set: s, unset: u, by: who });
-          if (!r.ok) throw new HttpError(400, r.error);
+          const r = await patchUi({ scope, file, set: s, unset: u, by: who, force: body.force === true });
+          if (!r.ok) throw new HttpError(r.owned ? 409 : 400, r.error, r.owned ? { owned: r.owned } : undefined);
           changes.push(...r.changes);
         }
         return send(res, 200, { changes });
@@ -544,8 +564,9 @@ export function createApi(options: ApiOptions = {}) {
       case "POST /api/ui/profile": {
         const body = await readBody(req);
         const file = checkPath(body.path);
-        await setProfile(file, typeof body.id === "string" && body.id !== "auto" ? body.id : null, by(body.by));
-        return send(res, 200, { ok: true });
+        const r = await setProfile(file, typeof body.id === "string" && body.id !== "auto" ? body.id : null, by(body.by), body.force === true);
+        if (!r.ok) throw new HttpError(409, r.error);
+        return send(res, 200, r);
       }
 
       case "POST /api/ui/run": {
@@ -618,6 +639,13 @@ export function createApi(options: ApiOptions = {}) {
         return send(res, 200, ext);
       }
 
+      case "POST /api/ext/request": {
+        const body = await readBody(req);
+        const ext = await requestExtension(String(body.id ?? ""), by(body.by));
+        if (!ext) throw new HttpError(404, `no extension ${body.id}`);
+        return send(res, 200, ext);
+      }
+
       default:
         if (req.method === "GET" && url.pathname.startsWith("/api/ext/")) {
           const [id, ...rest] = url.pathname.slice("/api/ext/".length).split("/").map(decodeURIComponent);
@@ -638,10 +666,11 @@ export function createApi(options: ApiOptions = {}) {
   return function middleware(req: IncomingMessage, res: ServerResponse, next?: () => void) {
     if (!req.url?.startsWith("/api/")) return next ? next() : send(res, 404, { error: "not found" });
     if (!LOCAL_HOST.test(req.headers.host ?? "")) return send(res, 403, { error: "localhost only" });
+    if (crossSite(req.headers)) return send(res, 403, { error: "requests from other sites are refused" });
     handle(req, res).catch((err: unknown) => {
       if (res.headersSent) return res.end();
       const status = err instanceof HttpError ? err.status : 500;
-      send(res, status, { error: err instanceof Error ? err.message : String(err) });
+      send(res, status, { ...(err instanceof HttpError ? err.extra : {}), error: err instanceof Error ? err.message : String(err) });
     });
   };
 }

@@ -1,10 +1,29 @@
 import { useMemo, useState } from "react";
-import { FORMAT_LABEL, cleanText, compact, formatOf, frontMatterRange, hasPdf, readConfig, toChangesLatex, trimBody, withChangesPackage, type CompactMode, type Lang } from "../../core/index.ts";
+import {
+  FORMAT_LABEL,
+  UI_SETTINGS,
+  cleanText,
+  compact,
+  formatOf,
+  frontMatterRange,
+  hasPdf,
+  readConfig,
+  showValue,
+  toChangesLatex,
+  trimBody,
+  withChangesPackage,
+  type CompactMode,
+  type Lang,
+  type Resolved,
+  type UiSetting,
+  type UiState,
+  type UiValue,
+} from "../../core/index.ts";
 import { copyHtml, richCopy } from "../lib/richcopy.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { EDITOR_FONTS, READING_FONTS, type Settings } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
-import { copyText, cx, MOD } from "../lib/util.ts";
+import { copyText, cx, MOD, relTime } from "../lib/util.ts";
 import { agentPrompt } from "./ReviewFeed.tsx";
 import { Dialog, Kbd, Segmented } from "./ui.tsx";
 
@@ -36,7 +55,67 @@ function Slider({ value, min, max, step, onChange, format, label }: { value: num
   );
 }
 
-export function SettingsDialog({ settings, set, onClose }: { settings: Settings; set: (p: Partial<Settings>) => void; onClose: () => void }) {
+/** The settings the dialog draws by hand (fonts with previews, the name field). */
+const CUSTOM = new Set(["author", "theme", "reading.font", "reading.size", "reading.lineHeight", "reading.measure", "editor.font", "editor.size"]);
+
+/** Where a value came from, for its tooltip. */
+function sourceTip(s: UiSetting, r: Resolved | undefined, profile: string | undefined): string {
+  if (!r || r.source === "default") return s.description;
+  const who = r.by ? (r.by === "user" ? "you" : `@${r.by}`) : null;
+  const where = r.source === "profile" ? `the ${profile ?? ""} profile`.replace("  ", " ") : r.source === "file" ? "this file" : "all files";
+  return `${s.description} · ${who ? `${who}, ` : ""}${where}${r.at ? `, ${relTime(r.at)}` : ""}`;
+}
+
+const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+
+function RegistryControl({ s, value, onChange, hasPdf }: { s: UiSetting; value: UiValue; onChange: (v: UiValue) => void; hasPdf: boolean }) {
+  if (s.type === "enum") {
+    const values = s.values!.filter((v) => s.id !== "view" || v !== "pdf" || hasPdf);
+    return <Segmented<string> label={s.label} value={String(value)} onChange={onChange} options={values.map((v) => ({ value: v, label: cap(showValue(s.id, v)) }))} />;
+  }
+  if (s.type === "boolean")
+    return (
+      <Segmented<string>
+        label={s.label}
+        value={value ? "on" : "off"}
+        onChange={(v) => onChange(v === "on")}
+        options={[
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ]}
+      />
+    );
+  if (s.type === "number") {
+    const step = Math.round(((s.max! - s.min!) / 50) * 100) / 100;
+    return (
+      <input
+        type="range"
+        className="w-[180px] accent-[var(--accent)]"
+        min={s.min}
+        max={s.max}
+        step={step}
+        value={Number(value)}
+        aria-label={s.label}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    );
+  }
+  return null;
+}
+
+export function SettingsDialog({
+  settings,
+  set,
+  ui,
+  hasPdf: pdf,
+  onClose,
+}: {
+  settings: Settings;
+  set: (p: Partial<Settings>) => void;
+  ui?: UiState | null;
+  hasPdf?: boolean;
+  onClose: () => void;
+}) {
   const [author, setAuthor] = useState(settings.author);
   const commitAuthor = () => {
     const a = author.trim().replace(/[^\w.-]/g, "");
@@ -135,6 +214,25 @@ export function SettingsDialog({ settings, set, onClose }: { settings: Settings;
             </select>
           </div>
         </Row>
+        {(["Layout", "Review", "Assistant"] as const).map((group) => {
+          const list = UI_SETTINGS.filter((s) => s.group === group && !CUSTOM.has(s.id));
+          if (!list.length) return null;
+          return (
+            <Row key={group} label={group}>
+              <div className="space-y-2">
+                {list.map((s) => (
+                  <div key={s.id} className="flex items-center gap-3">
+                    <span className="w-[112px] flex-none text-[12px] text-muted" data-tip={sourceTip(s, ui?.values[s.id], ui?.profile?.label)}>
+                      {s.label}
+                    </span>
+                    <RegistryControl s={s} value={settings[s.field] as UiValue} hasPdf={!!pdf} onChange={(v) => set({ [s.field]: v } as Partial<Settings>)} />
+                    {ui?.values[s.id]?.by && ui.values[s.id].by !== "user" && <span className="rl-badge is-agent h-[18px] text-[10.5px]">@{ui.values[s.id].by}</span>}
+                  </div>
+                ))}
+              </div>
+            </Row>
+          );
+        })}
       </div>
     </Dialog>
   );

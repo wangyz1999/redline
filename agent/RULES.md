@@ -1,6 +1,7 @@
 # redline rules for agents
 
-A person is reviewing this markdown or LaTeX file in redline, a page that shows the file live and
+A person is reviewing this file (markdown, LaTeX, Typst, MDX, Quarto, R Markdown, plain
+text or Word) in redline, a page that shows the file live and
 lets them accept or reject each of your suggestions and leave comments for you. The file
 on disk is the only shared state: you write suggestions and replies into it with ordinary
 file edits, and the page updates as soon as you save.
@@ -76,6 +77,43 @@ Suggest only in the text, never in the structure:
   project with suggestions accepted (and `--tracked` to mark them with the `changes`
   package), and lists LaTeX errors with their file and line.
 
+## Other formats
+
+- **Typst (`.typ`)**: the same markup and the same limits as LaTeX: prose and math only,
+  never inside `#` code, labels or references. Settings: `// redline: limit=300`.
+  `redline compile FILE` builds it with `typst` when it is installed.
+- **MDX**: markdown; never inside `import`/`export` lines or JSX. Settings:
+  `{/* redline: limit=5000 */}`.
+- **Quarto and R Markdown**: markdown; never inside code chunks or their `#|` options.
+- **Plain text**: markup only; nothing is read as code.
+- **Word (`.docx`)**: never touch the `.docx`. `redline context FILE.docx` names its
+  working copy, a markdown file: put your suggestions and replies there. The person applies
+  the accepted text to the `.docx` themselves; its styles stay as Word has them.
+
+## Adjusting the page
+
+Start a turn with `redline context FILE`: the review state, limits, the profile the page
+picked and why, what the page shows, who set each setting, and answers to your questions.
+
+- Adjust the page only when it helps the task, at the start or when the person asks; one
+  change at a time, and say in your reply what you changed. Every change shows the person a
+  toast naming you, with Undo.
+- In this order: the **profile** (`redline ui profile paper --file FILE`), then
+  **settings** (`redline ui set view=split`), then **CSS** (`~/.redline/user.css`, or the
+  `css` of a profile in `~/.redline/profiles`), an **extension** last (`redline ext new`;
+  only the person turns one on).
+- **Never undo the person's own choices.** Values `redline context` marks as the person's
+  are theirs: `ui set` refuses them unless you pass `--force`, and you pass it only when
+  they asked for that change.
+- At most **one hint per turn**: `redline hint TEXT [--action LABEL=COMMAND]`.
+- **Questions never block**: `redline ask QUESTION --choice Yes=COMMAND --choice No
+  --default No`. Do not wait; read the answer next turn in `redline context`. Unanswered,
+  the default stands.
+- `redline ui schema` lists every setting and command; `redline ui run COMMAND [ARG]` runs a
+  command in the open page (`goto.section 2`, `budget.show`). Accepting or rejecting all,
+  and applying to Word, are the person's.
+- Sign everything: `--as claude` (or set `REDLINE_AGENT=claude`).
+
 ## Commands
 
 | Command | What it does |
@@ -88,6 +126,10 @@ Suggest only in the text, never in the structure:
 | `redline accept/reject FILE ID...` | only when the person asks you to |
 | `redline compile FILE [--tracked]` | LaTeX: build the project, report errors and undefined refs |
 | `redline export FILE --changes -o OUT` | LaTeX: write a copy with `\added`/`\deleted` marks |
+| `redline config FILE KEY=VALUE...` | set the settings comment: `limit`, `unit`, `sections`, `eol`, `compact`, `profile` |
+| `redline context FILE` | what you need at the start of a turn (`--json`) |
+| `redline ui` / `ui schema` / `ui set` / `ui run` / `ui profile` | what the page shows; settings and commands |
+| `redline hint`, `redline ask` | one hint per turn; questions with a default |
 
 `redline suggest` is the easy path for a large rewrite: write the revised text to a
 scratch file, then let redline mark the differences word by word. It refuses a file that

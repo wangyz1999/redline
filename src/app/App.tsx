@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { amount, cleanText, diffToCritic, docStats, formatOf, hasLegacyMarkup, hasPdf, isSuggestion, langOf, originalText, parse, type Change } from "../core/index.ts";
+import { amount, cleanText, diffToCritic, docStats, formatOf, hasLegacyMarkup, hasPdf, isSuggestion, langOf, originalText, parse, uiCommand, type Change, type InboxItem, type Tip, type UiExtension } from "../core/index.ts";
 import { Banner, Toasts, VersionBanner, Welcome } from "./components/Chrome.tsx";
 import { ExportDialog, HelpDialog, SettingsDialog } from "./components/Dialogs.tsx";
 import { DocOverlays } from "./components/DocOverlays.tsx";
@@ -8,6 +8,8 @@ import { EditorToolbar } from "./components/EditorToolbar.tsx";
 import { LeftPanel } from "./components/LeftPanel.tsx";
 import { PdfPane } from "./components/PdfPane.tsx";
 import { DocxBar } from "./components/DocxBar.tsx";
+import { Inbox } from "./components/Inbox.tsx";
+import { Palette, type PaletteRun } from "./components/Palette.tsx";
 import { PeekLayer } from "./components/Peek.tsx";
 import { feedItems, type CardContext, type FeedFilter } from "./components/ReviewFeed.tsx";
 import { RightPanel } from "./components/RightPanel.tsx";
@@ -15,9 +17,11 @@ import { TopBar } from "./components/TopBar.tsx";
 import { TooltipLayer } from "./components/ui.tsx";
 import { api, type HistoryEntry } from "./lib/api.ts";
 import { describeSummary, isFeedItem } from "./lib/changes.ts";
+import { registerPageCommands, runAction, runCommand, settingsPatch, PAGE_COMMANDS, type Handler, type PageCommandId } from "./lib/commands.ts";
+import { syncExtensions, useExtPanels } from "./lib/extensions.ts";
 import { I } from "./lib/icons.tsx";
 import { buildOutline, type OutlineItem } from "./lib/outline.ts";
-import { EDITOR_FONTS, READING_FONTS, fontFamily, useResolvedTheme, useSettings } from "./lib/settings.ts";
+import { EDITOR_FONTS, READING_FONTS, chooseProfile, connectUi, fontFamily, loadUi, onRun, setSettings, useResolvedTheme, useSettings, useUi, type Settings } from "./lib/settings.ts";
 import { toast } from "./lib/toast.ts";
 import { cx, inTextField } from "./lib/util.ts";
 import { controller, useDoc } from "./state/controller.ts";
@@ -39,6 +43,22 @@ function EditorMount({ view, className, hidden }: { view: EditorView; className:
   return <div ref={ref} className={className} style={hidden ? { display: "none" } : undefined} />;
 }
 
+/** Settings changes made for `by`: the person's, or an agent's (a command it ran, shown with Undo). */
+const asWho = (by: string) => (p: Partial<Settings>) => setSettings(p, by === "user" ? {} : { by, force: true });
+
+const TIPS_SEEN = "redline.tips.seen";
+const TIP_SESSION = "redline.tip.shown";
+
+async function post(url: string, body: unknown): Promise<any> {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.error ?? res.statusText);
+  return j;
+}
+
+/** Commands whose effect is a settings change (the settings toast names the agent). */
+const SETTING_COMMANDS = new Set(["panel.left.toggle", "panel.right.toggle", "budget.show", "review.show", "files.open", "pdf.compile"]);
+
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1200);
   useEffect(() => {
@@ -51,14 +71,17 @@ function useNarrow(): boolean {
 
 export function App() {
   const [settings, set] = useSettings();
-  useResolvedTheme(settings.theme);
   const doc = useDoc();
   const narrow = useNarrow();
   const [leftOverlay, setLeftOverlay] = useState(false);
   const [rightOverlay, setRightOverlay] = useState(false);
   const leftOpen = narrow ? leftOverlay : settings.leftOpen;
   const rightOpen = narrow ? rightOverlay : settings.rightOpen;
-  const [dialog, setDialog] = useState<"settings" | "help" | "export" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "help" | "export" | "palette" | null>(null);
+  const ui = useUi();
+  const extPanels = useExtPanels();
+  const [extTab, setExtTab] = useState<{ left: string | null; right: string | null }>({ left: null, right: null });
+  const [tip, setTip] = useState<Tip | null>(null);
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [authorFilter, setAuthorFilter] = useState<string | null>(null);
   const [replying, setReplying] = useState<number | null>(null);
@@ -70,6 +93,7 @@ export function App() {
   const [filesFocus, setFilesFocus] = useState(0);
   const [booted, setBooted] = useState(false);
   const me = controller.author();
+  const resolvedTheme = useResolvedTheme(settings.theme);
 
   // ---- typography and theme variables
   useLayoutEffect(() => {
@@ -116,6 +140,25 @@ export function App() {
     document.title = `${doc.name} · redline`;
   }, [doc.path, doc.status, doc.name]);
 
+  // ---- the page's setup: follow it live, and pick it again when a file opens
+  useEffect(() => connectUi(), []);
+  const loadedPath = doc.status === "loading" ? undefined : doc.status === "error" ? null : doc.path;
+  useEffect(() => {
+    if (loadedPath === undefined) return;
+    void loadUi(loadedPath, true);
+  }, [loadedPath]);
+  useEffect(() => {
+    let el = document.getElementById("rl-ui-css") as HTMLStyleElement | null;
+    if (!ui?.css) return void el?.remove();
+    if (!el) {
+      el = document.createElement("style");
+      el.id = "rl-ui-css";
+      document.head.append(el);
+    }
+    el.textContent = ui.css;
+  }, [ui?.css]);
+  useEffect(() => syncExtensions(ui?.extensions ?? []), [ui?.extensions]);
+
   const openFile = useCallback(async (path: string) => {
     setVersion(null);
     const ok = await controller.open(path);
@@ -132,15 +175,20 @@ export function App() {
   const outline = useMemo<OutlineItem[]>(() => buildOutline(text, parsed, stats, lang), [text, parsed, stats, lang]);
   const legacy = useMemo(() => lang === "markdown" && hasLegacyMarkup(text), [text, lang]);
   const pending = parsed.changes.filter(isSuggestion).length;
+  const budgetShown = ui ? ui.budget : stats?.config.limit != null;
+  const rightTab = settings.rightTab === "budget" && !budgetShown ? "review" : settings.rightTab;
+  const leftTabs = ui?.profile?.panels?.left?.length ? ui.profile.panels.left : undefined;
   const comments = parsed.changes.filter((c) => isFeedItem(c) && !isSuggestion(c)).length;
 
   const showPanelRight = useCallback(
-    (tab: "review" | "budget") => {
-      set({ rightTab: tab });
+    (tab: "review" | "budget", by = "user") => {
+      const as = asWho(by);
+      setExtTab((t) => ({ ...t, right: null }));
+      as({ rightTab: tab });
       if (narrow) setRightOverlay(true);
-      else set({ rightOpen: true });
+      else as({ rightOpen: true });
     },
-    [narrow, set],
+    [narrow],
   );
 
   // ---- events from the controller
@@ -226,13 +274,18 @@ export function App() {
     [items, doc.active, select],
   );
 
-  const toggleLeft = useCallback(() => (narrow ? setLeftOverlay((v) => !v) : set({ leftOpen: !settings.leftOpen })), [narrow, set, settings.leftOpen]);
-  const toggleRight = useCallback(() => (narrow ? setRightOverlay((v) => !v) : set({ rightOpen: !settings.rightOpen })), [narrow, set, settings.rightOpen]);
+  const toggleLeft = useCallback((by = "user") => (narrow ? setLeftOverlay((v) => !v) : asWho(by)({ leftOpen: !settings.leftOpen })), [narrow, settings.leftOpen]);
+  const toggleRight = useCallback((by = "user") => (narrow ? setRightOverlay((v) => !v) : asWho(by)({ rightOpen: !settings.rightOpen })), [narrow, settings.rightOpen]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      if (mod && e.shiftKey && k === "p") {
+        e.preventDefault();
+        setDialog((d) => (d === "palette" ? null : "palette"));
+        return;
+      }
       if (mod && e.shiftKey && k === "b") {
         e.preventDefault();
         toggleLeft();
@@ -356,6 +409,201 @@ export function App() {
     [jumpToLine],
   );
 
+  // ---- commands: the palette, hint and question buttons, and `redline ui run`
+  const openFiles = (by = "user") => {
+    const as = asWho(by);
+    setExtTab((t) => ({ ...t, left: null }));
+    as({ leftTab: "files" });
+    if (narrow) setLeftOverlay(true);
+    else as({ leftOpen: true });
+    setFilesFocus((n) => n + 1);
+  };
+  const sectionLine = (arg: string): number | null => {
+    const list = stats?.sections ?? [];
+    const t = arg.trim().toLowerCase();
+    const s = /^\d+$/.test(t) ? list[Number(t) - 1] : (list.find((x) => x.title.toLowerCase() === t) ?? list.find((x) => x.title.toLowerCase().startsWith(t)));
+    return s ? s.line : null;
+  };
+  const handlers: Record<PageCommandId, Handler> = {
+    palette: () => setDialog("palette"),
+    "settings.open": () => setDialog("settings"),
+    "help.open": () => setDialog("help"),
+    "export.open": () => setDialog("export"),
+    "files.open": (_a, by) => openFiles(by),
+    "doc.save": () => controller.saveNow(),
+    "pdf.compile": (_a, by) => {
+      if (!hasPdf(format)) throw new Error("only LaTeX and Typst files compile to a PDF");
+      if (settings.view !== "pdf") asWho(by)({ view: "pdf" });
+      else controller.requestCompile();
+    },
+    "docx.apply": (_a, by) => {
+      if (by !== "user" || format !== "docx") return;
+      void controller.docxApply();
+    },
+    "docx.export": () => {
+      if (format !== "docx") throw new Error("not a Word file");
+      controller.docxExport();
+    },
+    "panel.left.toggle": (_a, by) => toggleLeft(by),
+    "panel.right.toggle": (_a, by) => toggleRight(by),
+    "budget.show": (_a, by) => {
+      if (!budgetShown) asWho(by)({ budgetPanel: "show" });
+      showPanelRight("budget", by);
+    },
+    "review.show": (_a, by) => showPanelRight("review", by),
+    "outline.collapse": () => controller.collapseAll(),
+    "outline.expand": () => controller.expandAll(),
+    "markup.toggle": () => setShowMarkup((v) => !v),
+    "review.next": () => step(1),
+    "review.prev": () => step(-1),
+    "review.acceptAll": (_a, by) => {
+      if (by === "user") controller.acceptAll();
+    },
+    "review.rejectAll": (_a, by) => {
+      if (by === "user") controller.rejectAll();
+    },
+    "goto.line": (arg) => {
+      const n = Number(arg);
+      if (!Number.isInteger(n) || n < 1) throw new Error("goto.line takes a line number");
+      setVersion(null);
+      jumpToLine(n);
+    },
+    "goto.section": (arg) => {
+      const line = sectionLine(arg ?? "");
+      if (line === null) throw new Error(`no section ${arg}`);
+      setVersion(null);
+      jumpToLine(line);
+    },
+    "goto.change": (arg) => {
+      const id = Number(String(arg ?? "").replace(/^#/, ""));
+      if (!parsed.changes[id]) throw new Error(`no change #${arg}`);
+      showPanelRight("review");
+      select(id);
+    },
+    open: (arg) => {
+      if (!arg) throw new Error("open takes a path");
+      void openFile(arg);
+    },
+  };
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  useEffect(
+    () => registerPageCommands(Object.fromEntries(PAGE_COMMANDS.map((id) => [id, (arg: string | undefined, by: string) => handlersRef.current[id](arg, by)])) as Record<PageCommandId, Handler>),
+    [],
+  );
+  const pathRef = useRef(doc.path);
+  pathRef.current = doc.path;
+  useEffect(
+    () =>
+      onRun(async ({ command, arg, by }) => {
+        const cmd = uiCommand(command);
+        if (cmd?.personOnly) return;
+        try {
+          if (!(await runCommand(command, arg, by))) return;
+        } catch (err) {
+          toast({ tone: "error", title: `@${by}: ${cmd?.label ?? command}`, body: String((err as Error).message ?? err) });
+          return;
+        }
+        if (SETTING_COMMANDS.has(command)) return;
+        const label = cmd?.label ?? command.split(".").pop()!;
+        toast({
+          tone: "agent",
+          title: `@${by}: ${label}${arg ? ` ${arg}` : ""}`,
+          actions: command.startsWith("goto.") ? [{ label: "Back", run: () => controller.back() }] : undefined,
+          timeout: 6000,
+        });
+      }),
+    [],
+  );
+  const runPalette = useCallback(
+    (r: PaletteRun) => {
+      const go = async () => {
+        if (r.kind === "command") await runCommand(r.id, r.arg, "user");
+        else if (r.kind === "set") setSettings(settingsPatch({ [r.id]: r.value }));
+        else if (pathRef.current) await chooseProfile(pathRef.current, r.id);
+      };
+      go().catch((err) => toast({ tone: "error", title: "Could not do that", body: String((err as Error).message ?? err) }));
+    },
+    [],
+  );
+  const available = useCallback(
+    (id: string) => {
+      if (id === "pdf.compile") return hasPdf(format);
+      if (id.startsWith("docx.")) return format === "docx";
+      if (!doc.path) return ["palette", "settings.open", "help.open", "files.open", "open", "panel.left.toggle"].includes(id) || id.startsWith("ext.");
+      return true;
+    },
+    [format, doc.path],
+  );
+
+  // ---- what the page shows, for `redline ui` and `redline context`
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void post("/api/ui/report", {
+        path: doc.path && doc.status !== "error" ? doc.path : null,
+        profile: ui?.profile?.id ?? null,
+        view: settings.view === "pdf" && !hasPdf(format) ? "document" : settings.view,
+        panels: { left: narrow ? leftOverlay : settings.leftOpen, right: narrow ? rightOverlay : settings.rightOpen, leftTab: extTab.left ?? settings.leftTab, rightTab: extTab.right ?? rightTab, budget: budgetShown },
+        theme: settings.theme,
+        shownTheme: resolvedTheme,
+        mode: settings.mode,
+        docMode: settings.docMode,
+        narrow,
+      }).catch(() => undefined);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [doc.path, doc.status, ui?.profile?.id, settings.view, settings.leftOpen, settings.rightOpen, settings.leftTab, rightTab, settings.theme, settings.mode, settings.docMode, narrow, leftOverlay, rightOverlay, extTab, budgetShown, resolvedTheme, format]);
+
+  // ---- hints, questions, tips and extensions waiting to be turned on
+  const answer = useCallback(async (item: InboxItem, label: string, command?: string) => {
+    try {
+      if (item.kind === "question") await post("/api/ui/answer", { id: item.id, label });
+      else await post("/api/ui/dismiss", { id: item.id });
+      if (command) await runAction(command, "user", pathRef.current);
+    } catch (err) {
+      toast({ tone: "error", title: "Could not do that", body: String((err as Error).message ?? err) });
+    }
+    void loadUi(pathRef.current);
+  }, []);
+  const dismissItem = useCallback(async (item: InboxItem) => {
+    await post("/api/ui/dismiss", { id: item.id }).catch(() => undefined);
+    void loadUi(pathRef.current);
+  }, []);
+  const extension = useCallback(async (ext: UiExtension, on: boolean) => {
+    try {
+      await post(on ? "/api/ext/enable" : "/api/ext/disable", { id: ext.id });
+    } catch (err) {
+      toast({ tone: "error", title: `Could not change ${ext.name}`, body: String((err as Error).message ?? err) });
+    }
+    void loadUi(pathRef.current);
+  }, []);
+  // a built-in tip for this kind of document: each one once, at most one per session
+  useEffect(() => {
+    if (!ui?.tips.length || !settings.tips || !doc.path) return;
+    let seen: string[] = [];
+    try {
+      if (sessionStorage.getItem(TIP_SESSION)) return;
+      seen = JSON.parse(localStorage.getItem(TIPS_SEEN) ?? "[]");
+    } catch {
+      return;
+    }
+    const next = ui.tips.find((t) => !seen.includes(t.id));
+    if (!next) return;
+    const t = setTimeout(() => {
+      setTip(next);
+      try {
+        sessionStorage.setItem(TIP_SESSION, next.id);
+        localStorage.setItem(TIPS_SEEN, JSON.stringify([...seen, next.id]));
+      } catch {
+        // the tip still shows
+      }
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [ui?.profile?.id, ui?.tips, settings.tips, doc.path]);
+  useEffect(() => {
+    if (!settings.tips) setTip(null);
+  }, [settings.tips]);
+
   const target = useCallback(() => {
     const src = controller.srcView;
     if (settings.view === "markdown") return src;
@@ -408,6 +656,10 @@ export function App() {
     <LeftPanel
       tab={hasFile ? settings.leftTab : "files"}
       onTab={(leftTab) => set({ leftTab })}
+      tabs={leftTabs}
+      extPanels={extPanels.filter((p) => p.side === "left")}
+      extTab={extTab.left}
+      onExtTab={(left) => setExtTab((t) => ({ ...t, left }))}
       outline={outline}
       current={currentLine}
       onJump={jumpToItem}
@@ -423,7 +675,11 @@ export function App() {
   );
   const right = (
     <RightPanel
-      tab={settings.rightTab}
+      tab={rightTab}
+      budget={budgetShown}
+      extPanels={extPanels.filter((p) => p.side === "right")}
+      extTab={extTab.right}
+      onExtTab={(right) => setExtTab((t) => ({ ...t, right }))}
       onTab={(rightTab) => set({ rightTab })}
       parsed={parsed}
       stats={stats}
@@ -455,16 +711,16 @@ export function App() {
         pending={pending}
         comments={comments}
         narrow={narrow}
-        onToggleLeft={toggleLeft}
-        onToggleRight={toggleRight}
+        onToggleLeft={() => toggleLeft()}
+        onToggleRight={() => toggleRight()}
         onSettings={() => setDialog("settings")}
         onHelp={() => setDialog("help")}
         onExport={() => setDialog("export")}
-        onOpenFiles={() => {
-          set({ leftTab: "files" });
-          if (narrow) setLeftOverlay(true);
-          else set({ leftOpen: true });
-          setFilesFocus((n) => n + 1);
+        onOpenFiles={() => openFiles()}
+        profile={ui?.profile ?? null}
+        profiles={ui?.profiles ?? []}
+        onProfile={(id) => {
+          if (doc.path) void chooseProfile(doc.path, id).catch((err) => toast({ tone: "error", title: "Could not change the profile", body: String(err.message ?? err) }));
         }}
         onShowReview={(f) => {
           setFilter(f);
@@ -579,6 +835,19 @@ export function App() {
                 <div className="relative min-w-0 flex-1" style={{ display: showSrc ? undefined : "none" }}>
                   <EditorMount view={controller.srcView} className="rl-srcview" />
                 </div>
+                <Inbox
+                  items={ui?.inbox ?? []}
+                  tip={tip}
+                  extensions={ui?.extensions ?? []}
+                  onChoose={(it, label, command) => void answer(it, label, command)}
+                  onDismiss={(it) => void dismissItem(it)}
+                  onTip={(command) => {
+                    setTip(null);
+                    void runAction(command, "user", doc.path).catch((err) => toast({ tone: "error", title: "Could not do that", body: String(err.message ?? err) }));
+                  }}
+                  onTipClose={() => setTip(null)}
+                  onExtension={(e, on) => void extension(e, on)}
+                />
                 {view === "pdf" && doc.path && (
                   <div className="relative min-w-0 flex-1 border-l border-line">
                     <PdfPane path={doc.path} onJump={(file, line) => void jumpToError(file, line)} />
@@ -631,7 +900,10 @@ export function App() {
           </aside>
         )}
       </div>
-      {dialog === "settings" && <SettingsDialog settings={settings} set={set} onClose={() => setDialog(null)} />}
+      {dialog === "settings" && <SettingsDialog settings={settings} set={set} ui={ui} hasPdf={hasPdf(format)} onClose={() => setDialog(null)} />}
+      {dialog === "palette" && (
+        <Palette settings={settings} profiles={doc.path ? (ui?.profiles ?? []) : []} profile={ui?.profile ?? null} available={available} onRun={runPalette} onClose={() => setDialog(null)} />
+      )}
       {dialog === "help" && <HelpDialog path={doc.path} me={me} onClose={() => setDialog(null)} />}
       {dialog === "export" && <ExportDialog text={doc.text} name={doc.name} path={doc.path} lang={lang} onClose={() => setDialog(null)} />}
       <Toasts />

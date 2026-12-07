@@ -119,6 +119,8 @@ type Events = {
   /** A go-to is about to move the document: leave history versions and previews. */
   navigated: Record<string, never>;
   syncPdf: { page: number };
+  /** Build the PDF again (the PDF pane listens). */
+  compile: Record<string, never>;
 };
 
 /** Open a web link in a new tab (nothing for script URLs). */
@@ -229,10 +231,21 @@ export class Controller implements EditorHost {
   // ---------------------------------------------------------------- editor host
 
   suggesting() {
-    return this.mode === "suggesting";
+    return this.as !== null || this.mode === "suggesting";
   }
   author() {
-    return getSettings().author.trim().replace(/[^\w.-]/g, "") || "human";
+    return this.as ?? (getSettings().author.trim().replace(/[^\w.-]/g, "") || "human");
+  }
+  /** Who an edit made through `suggestAs` is signed by, while it is made. */
+  private as: string | null = null;
+  /** Replace [from, to) as a suggestion signed by `author`, whatever the mode (extensions). */
+  suggestAs(from: number, to: number, insert: string, author: string) {
+    this.as = author;
+    try {
+      this.edit(from, to, insert);
+    } finally {
+      this.as = null;
+    }
   }
   setMode(mode: "editing" | "suggesting") {
     this.mode = mode;
@@ -651,6 +664,13 @@ export class Controller implements EditorHost {
   }
 
   /** The PDF pane is open: Ctrl+click on text finds its place in the PDF. */
+  /** Ask the open PDF pane to build again; false when no pane is open. */
+  requestCompile(): boolean {
+    if (!this.pdfOpen) return false;
+    this.emit("compile", {});
+    return true;
+  }
+
   setPdfOpen(on: boolean) {
     this.pdfOpen = on;
   }

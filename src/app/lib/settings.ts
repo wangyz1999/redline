@@ -1,15 +1,34 @@
 /**
- * Preferences of this browser, kept in localStorage: who "you" are in comment threads,
- * the theme, the reading typography and the layout of the panels.
+ * The page's settings: who "you" are in comment threads, the theme, the reading typography
+ * and the layout of the panels. They live on disk under ~/.redline/ui (server/ui.ts), so an
+ * agent can change them too (`redline ui set`); the page reads them resolved for the open
+ * file, writes the person's changes back, and follows changes made elsewhere live.
+ * localStorage only caches the last values for the first paint.
+ *
+ * A change an agent makes shows a toast naming it, with Undo.
  */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import {
+  PAGE_DEFAULTS,
+  UI_SETTINGS,
+  settingOfField,
+  showValue,
+  uiSetting,
+  type PageSettings,
+  type Resolved,
+  type UiScope,
+  type UiState,
+  type UiValue,
+} from "../../core/index.ts";
+import { toast } from "./toast.ts";
 
-export type Theme = "light" | "dark" | "system";
-export type Mode = "editing" | "suggesting";
-export type View = "document" | "split" | "markdown" | "pdf";
-export type DocMode = "markup" | "final" | "original";
-export type LeftTab = "outline" | "files" | "history";
-export type RightTab = "review" | "budget";
+export type Settings = PageSettings;
+export type Theme = Settings["theme"];
+export type Mode = Settings["mode"];
+export type View = Settings["view"];
+export type DocMode = Settings["docMode"];
+export type LeftTab = Settings["leftTab"];
+export type RightTab = Settings["rightTab"];
 
 export interface FontOption {
   id: string;
@@ -44,45 +63,10 @@ export const EDITOR_FONTS: FontOption[] = [
   { id: "source-serif-4", label: "Source Serif 4", family: "'Source Serif 4 Variable', Georgia, serif", kind: "serif" },
 ];
 
-export interface Settings {
-  author: string;
-  theme: Theme;
-  readingFont: string;
-  fontSize: number;
-  lineHeight: number;
-  measure: number;
-  editorFont: string;
-  editorFontSize: number;
-  mode: Mode;
-  view: View;
-  docMode: DocMode;
-  leftOpen: boolean;
-  rightOpen: boolean;
-  leftTab: LeftTab;
-  rightTab: RightTab;
-  split: number;
-}
-
-export const DEFAULTS: Settings = {
-  author: "human",
-  theme: "system",
-  readingFont: "source-serif-4",
-  fontSize: 18,
-  lineHeight: 1.7,
-  measure: 70,
-  editorFont: "jetbrains-mono",
-  editorFontSize: 13.5,
-  mode: "editing",
-  view: "document",
-  docMode: "markup",
-  leftOpen: true,
-  rightOpen: true,
-  leftTab: "outline",
-  rightTab: "review",
-  split: 0.5,
-};
+export const DEFAULTS: Settings = PAGE_DEFAULTS;
 
 const KEY = "redline.settings";
+const MIGRATED = "redline.settings.server";
 
 function load(): Settings {
   try {
@@ -93,21 +77,245 @@ function load(): Settings {
   }
 }
 
-let current = load();
-const listeners = new Set<() => void>();
-
-export function getSettings(): Settings {
-  return current;
-}
-
-export function setSettings(patch: Partial<Settings>): void {
-  current = { ...current, ...patch };
+function cache() {
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     // storage may be unavailable (private mode); the page still works for this session
   }
-  for (const l of listeners) l();
+}
+
+let current = load();
+let ui: UiState | null = null;
+let uiPath: string | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+export function getSettings(): Settings {
+  return current;
+}
+
+export function getUi(): UiState | null {
+  return ui;
+}
+
+// ---------------------------------------------------------------- writing
+
+interface Pending {
+  value: UiValue;
+  by: string;
+  force: boolean;
+  /** The file open when it changed: a per-file value belongs to it. */
+  path: string | null;
+}
+
+/** Changes made here and not yet written, by setting id: they win over what the server last said. */
+const pending = new Map<string, Pending>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function patch(body: { path: string | null; scope?: UiScope | "auto"; set?: Record<string, UiValue>; unset?: string[]; by: string; force?: boolean }) {
+  const res = await fetch("/api/ui", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
+}
+
+async function flush() {
+  flushTimer = null;
+  const batch = [...pending.entries()];
+  const groups = new Map<string, Pending & { set: Record<string, UiValue> }>();
+  for (const [id, p] of batch) {
+    const k = `${p.by}|${p.force}|${p.path}`;
+    if (!groups.has(k)) groups.set(k, { ...p, set: {} });
+    groups.get(k)!.set[id] = p.value;
+  }
+  for (const g of groups.values()) {
+    try {
+      await patch({ path: g.path, scope: "auto", set: g.set, by: g.by, force: g.force });
+    } catch (err) {
+      console.warn("redline: could not save settings", err);
+    }
+  }
+  // what changed again meanwhile stays for the next write
+  for (const [id, p] of batch) if (pending.get(id) === p) pending.delete(id);
+}
+
+/**
+ * Change settings. The person's changes are the default; `by` attributes a change to an agent
+ * (a command it ran), shown with a toast like its other changes.
+ */
+export function setSettings(patchIn: Partial<Settings>, opts: { by?: string; force?: boolean } = {}): void {
+  const next = { ...current, ...patchIn };
+  const changed = (Object.keys(patchIn) as (keyof Settings)[]).filter((k) => current[k] !== next[k]);
+  if (!changed.length) return;
+  current = next;
+  cache();
+  emit();
+  for (const field of changed) {
+    const s = settingOfField(field);
+    if (s) pending.set(s.id, { value: next[field] as UiValue, by: opts.by ?? "user", force: !!opts.force, path: uiPath });
+  }
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => void flush(), 220);
+}
+
+// ---------------------------------------------------------------- reading
+
+let loadSeq = 0;
+/** The file the last load asked for (it may still be on its way). */
+let wanted: string | null = null;
+/** `id|at` of agent changes already announced. */
+const seen = new Set<string>();
+
+/** Bring the values in from before the page kept them on disk (once). */
+async function migrate(state: UiState): Promise<boolean> {
+  try {
+    if (localStorage.getItem(MIGRATED)) return false;
+    localStorage.setItem(MIGRATED, "1");
+  } catch {
+    return false;
+  }
+  if (UI_SETTINGS.some((s) => state.values[s.id]?.source === "global")) return false;
+  const old = load();
+  const set: Record<string, UiValue> = {};
+  for (const s of UI_SETTINGS) if (old[s.field] !== DEFAULTS[s.field] && s.scope === "global") set[s.id] = old[s.field] as UiValue;
+  if (!Object.keys(set).length) return false;
+  await patch({ path: null, scope: "global", set, by: "user" }).catch(() => undefined);
+  return true;
+}
+
+/** Read the setup for the open file (`fresh`: pick the profile again, as when a file opens). */
+export async function loadUi(path: string | null, fresh = false): Promise<void> {
+  const seq = ++loadSeq;
+  wanted = path;
+  const q = path ? `?path=${encodeURIComponent(path)}${fresh ? "&fresh=1" : ""}` : "";
+  let next: UiState | null = await fetch(`/api/ui${q}`)
+    .then((r) => (r.ok ? (r.json() as Promise<UiState>) : null))
+    .catch(() => null);
+  if (!next || seq !== loadSeq) return;
+  if (!ui && (await migrate(next))) {
+    next = await fetch(`/api/ui${q}`)
+      .then((r) => (r.ok ? (r.json() as Promise<UiState>) : null))
+      .catch(() => null);
+    if (!next || seq !== loadSeq) return;
+  }
+  const prev = uiPath === path ? ui : null;
+  if (!prev) for (const [id, r] of Object.entries(next.values)) if (r.at) seen.add(`${id}|${r.at}`);
+  ui = next;
+  uiPath = path;
+  const s = { ...next.settings } as Record<string, UiValue>;
+  for (const [id, p] of pending) {
+    const def = uiSetting(id);
+    if (def && (p.path === path || def.scope === "global")) s[def.field] = p.value;
+  }
+  current = s as unknown as Settings;
+  cache();
+  emit();
+  if (prev) announce(prev, next, path);
+}
+
+// ---------------------------------------------------------------- what agents change
+
+interface AgentChange {
+  id: string;
+  from: Resolved;
+  to: Resolved;
+}
+
+const label = (id: string) => uiSetting(id)?.label ?? id;
+
+function announce(prev: UiState, next: UiState, path: string | null) {
+  const byAgent = new Map<string, AgentChange[]>();
+  for (const s of UI_SETTINGS) {
+    const from = prev.values[s.id];
+    const to = next.values[s.id];
+    if (!from || !to || from.value === to.value || !to.by || to.by === "user") continue;
+    const key = `${s.id}|${to.at}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!byAgent.has(to.by)) byAgent.set(to.by, []);
+    byAgent.get(to.by)!.push({ id: s.id, from, to });
+  }
+  const p = next.profile;
+  const profileBy = p && p.how === "chosen" && p.by && p.by !== "user" && prev.profile?.id !== p.id ? p.by : null;
+  const prevChoice = prev.profile?.how === "chosen" ? prev.profile.id : null;
+  if (profileBy && !byAgent.has(profileBy)) byAgent.set(profileBy, []);
+  for (const [by, changes] of byAgent) {
+    const parts = changes.map((c) => `${label(c.id)} to ${showValue(c.id, c.to.value)}`);
+    if (by === profileBy) parts.unshift(`the profile to ${p!.label}`);
+    toast({
+      tone: "agent",
+      title: `@${by} changed ${parts.join(", ")}`,
+      actions: [{ label: "Undo", run: () => void undo(changes, by === profileBy ? { to: prevChoice } : null, path) }],
+      timeout: 9000,
+    });
+  }
+}
+
+const RANK: Record<Resolved["source"], number> = { default: 0, profile: 1, global: 2, file: 3 };
+
+/** Put back what an agent changed; the result counts as the person's choice. */
+async function undo(changes: AgentChange[], profile: { to: string | null } | null, path: string | null) {
+  try {
+    for (const scope of ["global", "file"] as const) {
+      const set: Record<string, UiValue> = {};
+      for (const c of changes) {
+        // the old value goes back where the agent wrote, as the person's: it does not come back on its own
+        const where = RANK[c.to.source] > RANK[c.from.source] ? c.to.source : c.from.source;
+        if (where === scope) set[c.id] = c.from.value;
+      }
+      if (Object.keys(set).length) await patch({ path, scope, set, by: "user" });
+    }
+    if (profile && path) await chooseProfile(path, profile.to);
+  } catch (err) {
+    toast({ tone: "error", title: "Could not undo", body: String((err as Error).message ?? err) });
+  }
+}
+
+/** Choose the file's profile (null: automatic). */
+export async function chooseProfile(path: string, id: string | null, by = "user"): Promise<void> {
+  const res = await fetch("/api/ui/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, id, by, force: by !== "user" }) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
+  await loadUi(path);
+}
+
+// ---------------------------------------------------------------- live
+
+export interface RunEvent {
+  command: string;
+  arg?: string;
+  by: string;
+}
+
+const runListeners = new Set<(e: RunEvent) => void>();
+let es: EventSource | null = null;
+let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Follow changes to the setup made elsewhere (the CLI, a hand edit) and commands agents run. */
+export function connectUi(): () => void {
+  if (es) return () => undefined;
+  es = new EventSource("/api/ui/events");
+  const reload = () => {
+    if (reloadTimer) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => void loadUi(wanted), 30);
+  };
+  es.addEventListener("ui", reload);
+  es.addEventListener("open", reload);
+  es.addEventListener("run", (e) => {
+    try {
+      const data = JSON.parse((e as MessageEvent).data) as RunEvent;
+      runListeners.forEach((l) => l(data));
+    } catch {
+      // ignore a malformed event
+    }
+  });
+  return () => {
+    es?.close();
+    es = null;
+  };
+}
+
+export function onRun(fn: (e: RunEvent) => void): () => void {
+  runListeners.add(fn);
+  return () => runListeners.delete(fn);
 }
 
 function subscribe(l: () => void) {
@@ -117,7 +325,11 @@ function subscribe(l: () => void) {
 
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   const s = useSyncExternalStore(subscribe, getSettings);
-  return [s, useCallback(setSettings, [])];
+  return [s, useCallback((p: Partial<Settings>) => setSettings(p), [])];
+}
+
+export function useUi(): UiState | null {
+  return useSyncExternalStore(subscribe, getUi);
 }
 
 export function fontFamily(list: FontOption[], id: string): string {

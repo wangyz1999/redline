@@ -57,6 +57,7 @@ export function PdfPane({ path, onJump }: { path: string; onJump: (file: string,
     setStamp(0);
     void compile();
   }, [compile]);
+  useEffect(() => controller.on("compile", () => void compile()), [compile]);
 
   const errors = result?.errors ?? [];
   const refs = result?.undefinedRefs ?? [];

@@ -83,6 +83,9 @@ import {
   faScaleBalanced,
   faFilePdf,
   faImage,
+  faLightbulb,
+  faPuzzlePiece,
+  faLayerGroup,
 } from "@fortawesome/free-solid-svg-icons";
 import { faComment, faCommentDots, faClock, faFile, faCopy as faCopyRegular } from "@fortawesome/free-regular-svg-icons";
 
@@ -174,6 +177,9 @@ export const I = {
   commentDots: faCommentDots,
   clock: faClock,
   locate: faLocationCrosshairs,
+  tip: faLightbulb,
+  puzzle: faPuzzlePiece,
+  profile: faLayerGroup,
 };
 
 export function Icon({ icon, className, title }: { icon: IconDefinition; className?: string; title?: string }) {

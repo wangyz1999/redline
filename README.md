@@ -1,7 +1,7 @@
 # redline
 
-Review an AI agent's suggested edits to a markdown or LaTeX file, the way you review tracked
-changes in a docs app, while the file stays plain markdown (or plain `.tex`) on disk.
+Review an AI agent's suggested edits to a markdown, LaTeX, Typst or Word file, the way you
+review tracked changes in a docs app, while the file stays plain text on disk.
 
 You ask your agent (Claude Code, Codex, ...) to suggest edits. It writes them into the file as
 **CriticMarkup**. redline shows the file live in the browser, rendered, with every suggestion
@@ -75,6 +75,7 @@ In the page:
 | `Ctrl+Shift+B`, `Ctrl+.` | left panel, right panel |
 | hover, `Ctrl+click`, `Alt+←` | peek at a link, citation or reference; go to it; come back |
 | `Ctrl+Z`, `Ctrl+S` | undo any action (accepts included), save now |
+| `Ctrl+Shift+P` | command palette: commands, settings, profiles |
 | `?` | help |
 
 ### LaTeX papers
@@ -107,6 +108,36 @@ link to their line. It needs a TeX installation; the rest of redline does not.
 
 Budgets count the words or characters of the printed text, the abstract and each section on
 its own: `% redline: limit=250 unit=words sections=h1`.
+
+### Other formats
+
+Typst (`.typ`), MDX, Quarto (`.qmd`), R Markdown (`.Rmd`) and plain text (`.txt`) open like
+markdown, each with its own preview and settings comment (`// redline:` in Typst,
+`{/* redline: */}` in MDX). Typst compiles to the PDF pane when `typst` is installed.
+
+A **Word file** (`.docx`) is reviewed through a markdown view of its text, kept under
+`~/.redline/work`; the `.docx` itself changes only when you press **Apply**, which writes the
+accepted text in and keeps Word's styles. **Export with changes** gives Word users a copy with
+the suggestions as tracked changes and the threads as comments.
+
+### The page and your agent
+
+The page picks a **profile** for what you are writing (note, blog post, paper, rebuttal, form,
+CV, notebook, Word) from the format, front matter, settings comment, document class and
+headings, and shows what it needs: a rebuttal opens on the budget, a paper offers the PDF. The
+chip in the top bar names the profile; hover it to see why, click it to switch.
+
+Every setting and command has an id in one registry, so your agent can do what you can, from
+its terminal: `redline context FILE` tells it what the page shows and who set what,
+`redline ui set view=split`, `redline ui run goto.section 2`, `redline ui profile paper`. Each
+change it makes shows a toast naming it, with **Undo**; it leaves the settings you chose alone
+unless you ask. It can leave a hint, or ask a question with buttons that never blocks: left
+unanswered, its default stands. `Ctrl+Shift+P` searches every command, setting and profile.
+
+It is all files under `~/.redline` (`ui/`, `profiles/`, `user.css`, `extensions/`), read and
+edited by hand as well as by the CLI; the page follows live. An **extension** (`redline ext
+new`) adds panels and commands; it runs only once you turn it on, and again only after you
+agree to each change (`redline ext docs`).
 
 ### Blog posts
 
@@ -149,6 +180,12 @@ lines, paragraphs on one line when line breaks count double, and more
 | `redline convert FILE` | convert older `<del>`/colored-`<span>` HTML annotations |
 | `redline compile FILE [--tracked]` | LaTeX: build the project, list errors and undefined refs |
 | `redline export FILE --changes [-o OUT]` | LaTeX: a copy with `changes`-package marks |
+| `redline config FILE KEY=VALUE...` | the settings comment: `limit`, `unit`, `sections`, `eol`, `compact`, `profile` |
+| `redline context FILE` | for agents: review state, limits, profile, the page, who set what (`--json`) |
+| `redline ui [schema\|set\|unset\|run\|profile\|profiles]` | what the page shows; change it (`--as NAME`) |
+| `redline hint TEXT`, `redline ask QUESTION --choice ...` | a hint, or a question with a default |
+| `redline ext new\|list\|enable\|disable\|docs` | page extensions |
+| `redline apply FILE.docx` | write the accepted text into the Word file |
 | `redline skill [--install]` | the Claude Code skill |
 
 ## Syntax

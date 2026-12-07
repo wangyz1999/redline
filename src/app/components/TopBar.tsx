@@ -5,7 +5,15 @@ import type { Mode, Settings, Theme, View } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
 import { copyText, cx, MOD, relTime } from "../lib/util.ts";
 import type { DocSnapshot } from "../state/controller.ts";
+import type { UiState } from "../../core/index.ts";
+import { ExtStatusBar } from "./ExtViews.tsx";
 import { IconButton, Menu } from "./ui.tsx";
+
+function profileTip(p: NonNullable<UiState["profile"]>): string {
+  const who = p.by ? (p.by === "user" ? "you" : `@${p.by}`) : null;
+  const how = p.how === "chosen" ? `Chosen${who ? ` by ${who}` : ""}` : p.how === "file" ? "Named in the file" : "Picked";
+  return p.how === "detected" && p.reasons.length ? `${how}: ${p.reasons.join("; ")}` : how;
+}
 
 export function Logo() {
   return (
@@ -101,6 +109,9 @@ export function TopBar({
   onExport,
   onOpenFiles,
   onShowReview,
+  profile,
+  profiles,
+  onProfile,
 }: {
   doc: DocSnapshot;
   settings: Settings;
@@ -116,8 +127,11 @@ export function TopBar({
   onExport: () => void;
   onOpenFiles: () => void;
   onShowReview: (filter: "suggestions" | "comments") => void;
+  profile: UiState["profile"];
+  profiles: UiState["profiles"];
+  onProfile: (id: string | null) => void;
 }) {
-  const [menu, setMenu] = useState<{ kind: "file" | "theme"; rect: DOMRect } | null>(null);
+  const [menu, setMenu] = useState<{ kind: "file" | "theme" | "profile"; rect: DOMRect } | null>(null);
   const themeIcon = settings.theme === "light" ? I.sun : settings.theme === "dark" ? I.moon : I.system;
   const views: { v: View; label: string; icon: typeof I.doc; tip?: string }[] = [
     { v: "document", label: "Document", icon: I.doc },
@@ -149,11 +163,25 @@ export function TopBar({
             <Icon icon={I.chevronDown} className="text-[9px] text-subtle" />
           </button>
           <SyncPill doc={doc} />
+          {profile && (
+            <button
+              type="button"
+              className="rl-profile-chip"
+              data-tip={profileTip(profile)}
+              data-tip-side="bottom"
+              aria-label={`Profile: ${profile.label}`}
+              onClick={(e) => setMenu({ kind: "profile", rect: e.currentTarget.getBoundingClientRect() })}
+            >
+              <Icon icon={I.profile} className="text-[10px] text-subtle" />
+              {profile.label}
+            </button>
+          )}
         </>
       )}
       <div className="flex flex-1 justify-center px-2">
         {doc.path && <ModeSwitch mode={settings.mode} onChange={(mode) => set({ mode })} compact={window.innerWidth < 960} />}
       </div>
+      <ExtStatusBar />
       {doc.path && (
         <div className="flex items-center gap-1">
           <button
@@ -217,6 +245,17 @@ export function TopBar({
             on: settings.theme === t,
             run: () => set({ theme: t }),
           }))}
+        />
+      )}
+      {menu?.kind === "profile" && profile && (
+        <Menu
+          anchor={menu.rect}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: "Automatic", icon: I.magic, on: profile.how !== "chosen", run: () => onProfile(null) },
+            "-",
+            ...profiles.map((p) => ({ label: p.label, on: profile.how === "chosen" && profile.id === p.id, run: () => onProfile(p.id) })),
+          ]}
         />
       )}
       {menu?.kind === "file" && doc.path && (

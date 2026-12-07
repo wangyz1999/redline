@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type HistoryEntry, type RecentFile } from "../lib/api.ts";
+import type { ExtPanel } from "../lib/extensions.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { budgetTone, type OutlineItem } from "../lib/outline.ts";
 import type { LeftTab } from "../lib/settings.ts";
 import { toast } from "../lib/toast.ts";
 import { clock, cx, dayLabel, fmt, relTime } from "../lib/util.ts";
+import { ExtPanelView } from "./ExtViews.tsx";
 import { Empty, IconButton, Segmented } from "./ui.tsx";
 
 const REASON_LABEL: Record<string, string> = {
@@ -34,6 +36,10 @@ export function LeftPanel({
   onOpen,
   onVersion,
   filesFocus,
+  tabs = ["outline", "files", "history"],
+  extPanels = [],
+  extTab = null,
+  onExtTab,
 }: {
   tab: LeftTab;
   onTab: (t: LeftTab) => void;
@@ -48,25 +54,39 @@ export function LeftPanel({
   onOpen: (path: string) => void;
   onVersion: (entry: HistoryEntry) => void;
   filesFocus: number;
+  /** The tabs the profile keeps (Files is always there: it opens other files). */
+  tabs?: LeftTab[];
+  extPanels?: ExtPanel[];
+  extTab?: string | null;
+  onExtTab?: (key: string | null) => void;
 }) {
+  const keep = tabs.includes("files") ? tabs : [...tabs, "files" as const];
+  const shown: LeftTab = keep.includes(tab) ? tab : keep[0];
+  const ext = extTab ? extPanels.find((p) => p.key === extTab) : undefined;
+  const all = [
+    { value: "outline", label: "Outline", icon: I.outline },
+    { value: "files", label: "Files", icon: I.folder },
+    { value: "history", label: "History", icon: I.history },
+  ].filter((o) => keep.includes(o.value as LeftTab));
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex-none px-3 pb-2 pt-3">
-        <Segmented<LeftTab>
+        <Segmented<string>
           label="Left panel"
-          value={tab}
-          onChange={onTab}
+          value={ext ? `ext:${ext.key}` : shown}
+          onChange={(v) => {
+            if (v.startsWith("ext:")) return onExtTab?.(v.slice(4));
+            onExtTab?.(null);
+            onTab(v as LeftTab);
+          }}
           className="flex w-full [&>button]:flex-1 [&>button]:justify-center"
-          options={[
-            { value: "outline", label: "Outline", icon: I.outline },
-            { value: "files", label: "Files", icon: I.folder },
-            { value: "history", label: "History", icon: I.history },
-          ]}
+          options={[...all, ...extPanels.map((p) => ({ value: `ext:${p.key}`, label: p.title, icon: I.puzzle }))]}
         />
       </div>
-      {tab === "outline" && <OutlinePane items={outline} current={current} onJump={onJump} onCollapseAll={onCollapseAll} onExpandAll={onExpandAll} />}
-      {tab === "files" && <FilesPane current={path} onOpen={onOpen} focusTick={filesFocus} />}
-      {tab === "history" && <HistoryPane path={path} tick={historyTick} viewing={viewing} onVersion={onVersion} />}
+      {ext && <ExtPanelView key={ext.key} panel={ext} />}
+      {!ext && shown === "outline" && <OutlinePane items={outline} current={current} onJump={onJump} onCollapseAll={onCollapseAll} onExpandAll={onExpandAll} />}
+      {!ext && shown === "files" && <FilesPane current={path} onOpen={onOpen} focusTick={filesFocus} />}
+      {!ext && shown === "history" && <HistoryPane path={path} tick={historyTick} viewing={viewing} onVersion={onVersion} />}
     </div>
   );
 }

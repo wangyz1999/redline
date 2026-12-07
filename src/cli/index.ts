@@ -23,7 +23,6 @@ import {
   hasLegacyMarkup,
   isSuggestion,
   formatOf,
-  langOf,
   parse,
   readConfig,
   reject,
@@ -33,12 +32,14 @@ import {
   withChangesPackage,
   type Config,
   type Change,
-  type Lang,
 } from "../core/index.js";
 import { VERSION } from "../server/api.js";
 import { serve } from "../server/serve.js";
 import { compileTex } from "../server/tex.js";
-import { applyDocx, ensureWork, exportDocx } from "../server/docx.js";
+import { applyDocx, exportDocx } from "../server/docx.js";
+import { fail, parseArgs, readText, writeText, type Args } from "./args.js";
+import { cmdExt } from "./ext.js";
+import { cmdAsk, cmdConfig, cmdContext, cmdHint, cmdUi } from "./ui.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DEFAULT_PORT = 4747;
@@ -69,59 +70,35 @@ For agents (and scripts)
   redline convert FILE           convert old HTML redline markup to CriticMarkup
   redline export FILE --changes [-o OUT]   LaTeX with suggestions as \\added / \\deleted /
                                  \\replaced of the changes package (stdout, or OUT)
+  redline apply FILE.docx        write the accepted text into the Word file (the person's call)
+  redline export FILE.docx -o OUT.docx   a copy with suggestions as tracked changes
   redline compile FILE [--tracked]   compile the LaTeX project FILE belongs to (latexmk);
                                  suggestions accepted, or marked with --tracked
+  redline config FILE [KEY=VALUE...]   the settings comment in FILE: limit, unit, eol,
+                                 sections, compact, profile (none clears one)
   redline skill [--install]      print the Claude Code skill, or install it to ~/.claude/skills
+
+The page (what the person sees; works without a page open unless noted)
+  redline context FILE           everything to know at the start of a turn: review state,
+                                 limits, profile, what the page shows, who set what, answers
+  redline ui [--file F]          what the page shows now (or would show for F)
+  redline ui schema              every setting and command
+  redline ui set KEY=VALUE... [--file F] [--scope global|file]
+  redline ui unset KEY... [--file F]
+  redline ui run COMMAND [ARG]   run a page command (needs an open page)
+  redline ui profile [NAME|auto] [--file F]   the file's profile: show, choose, or detect again
+  redline ui profiles            built-in and your profiles (~/.redline/profiles)
+  redline hint TEXT [--action LABEL=COMMAND]... [--file F]
+  redline ask QUESTION --choice LABEL[=COMMAND]... [--default LABEL] [--ttl 2h] [--file F]
+                                 never blocks: unanswered, the default stands
+  redline ext new|list|enable|disable|docs [ID]   page extensions (the person turns one on)
+    --as NAME                    who is acting (default $REDLINE_AGENT, else agent); an agent
+                                 leaves what the person set unless they ask (--force)
+    COMMAND in --action and --choice: a command id, \`set KEY=VALUE\`, or \`profile NAME\`
 
 Files ending in .tex are LaTeX: suggestions go in the .tex itself, and the file
 compiles only once they are accepted or rejected (or through \`redline compile\`).
-Add --json to count, list and compile for machine-readable output.`;
-
-interface Args {
-  pos: string[];
-  flags: Record<string, string | true>;
-}
-
-function parseArgs(argv: string[]): Args {
-  const pos: string[] = [];
-  const flags: Record<string, string | true> = {};
-  const valued = new Set(["port", "limit", "eol", "sections", "as", "compact", "unit", "o", "out"]);
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "-o" && i + 1 < argv.length) flags.o = argv[++i];
-    else if (a.startsWith("--")) {
-      const [k, v] = a.slice(2).split("=", 2);
-      if (v !== undefined) flags[k] = v;
-      else if (valued.has(k) && i + 1 < argv.length) flags[k] = argv[++i];
-      else flags[k] = true;
-    } else pos.push(a);
-  }
-  return { pos, flags };
-}
-
-function fail(msg: string): never {
-  process.stderr.write(`redline: ${msg}\n`);
-  process.exit(1);
-}
-
-async function readText(file: string | undefined): Promise<{ file: string; text: string; crlf: boolean; lang: Lang }> {
-  if (!file) fail("a file is required");
-  let abs = path.resolve(file);
-  // a Word file is read and written through its working copy, never in place
-  if (formatOf(abs) === "docx") abs = (await ensureWork(abs).catch((e: Error) => fail(`cannot read ${abs}: ${e.message}`))).work;
-  let raw: string;
-  try {
-    raw = await readFile(abs, "utf8");
-  } catch {
-    fail(`cannot read ${abs}`);
-  }
-  const body = raw.replace(/^﻿/, "");
-  return { file: abs, text: body.replace(/\r\n/g, "\n"), crlf: body.includes("\r\n"), lang: langOf(abs) };
-}
-
-async function writeText(file: string, text: string, crlf: boolean): Promise<void> {
-  await writeFile(file, crlf ? text.replace(/\n/g, "\r\n") : text, "utf8");
-}
+Add --json to count, list, compile, context, ui and ext list for machine-readable output.`;
 
 function overrides(flags: Args["flags"]): Partial<Config> {
   const o: Partial<Config> = {};
@@ -442,6 +419,18 @@ async function main() {
       return cmdCompile(a);
     case "skill":
       return cmdSkill(a);
+    case "config":
+      return cmdConfig(a);
+    case "context":
+      return cmdContext(a);
+    case "ui":
+      return cmdUi(a);
+    case "hint":
+      return cmdHint(a);
+    case "ask":
+      return cmdAsk(a);
+    case "ext":
+      return cmdExt(a);
     default:
       return cmdOpen(a);
   }
