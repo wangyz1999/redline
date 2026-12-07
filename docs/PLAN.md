@@ -1,9 +1,8 @@
 # Plan: agent-native redline, more formats, LaTeX tables
 
-As of 2026-12-06, `feat/agent-native` contains the LaTeX table grid, quieter cards,
-the new formats and the agent-native UI core and server checkpoint.
-Resume with §1.4, the CLI, then connect the page in §1.5. See the checklist for the
-remaining work and verification.
+As of 2026-12-07, every workstream is implemented and checked on `feat/agent-native`;
+§1.4–1.7, the Typst previews and LaTeX column moves are in the working tree, not yet
+committed.
 
 Each workstream ships on its own after `npm test`, `npm run typecheck` and
 `npm run build` pass.
@@ -225,11 +224,14 @@ Settings comment per format: `<!-- redline: ... -->` (markdown, Quarto, R Markdo
 txt and Word's working copy), `{/* redline: ... */}` (MDX), `% redline: ...` (LaTeX),
 `// redline: ...` (Typst).
 
-The committed Typst preview handles headings, inline markup, raw text, math source,
-setup cards, lists, links and `@` references. Heading numbering and dedicated image
-and figure previews remain open. The PDF pane is wired to `typst compile`, and the
-missing-executable case was exercised. A successful compile into the PDF pane still
-needs a smoke check with Typst on PATH.
+The Typst preview handles headings, inline markup, raw text, math source, setup cards,
+lists, links and `@` references. Headings carry their numbers (`#set heading(numbering:
+..)`, Typst's counting: the pattern's last piece repeats, unnumbered headings still
+count). `#image` draws the image; `#figure` draws its image and a "Figure N:" label
+before the caption, which stays editable, and numbers tables and listings on their own
+counters. The PDF pane builds with `typst compile` from a clean mirror (suggestions
+accepted, comments removed); both a successful build (Typst 0.15.1) and a missing
+`typst` were exercised.
 
 ### 2.3 Word (`src/core/docx/`)
 
@@ -264,8 +266,11 @@ that keeps byte offsets, and the model.
 - The widget draws the grid (cells through `texHtml`), selects cells, edits a cell's
   LaTeX in place (Enter / double-click / typing), Tab and arrows move. In Suggesting mode
   a cell edit becomes a suggestion inside that cell.
-- In Editing mode, insert, delete or move rows, and insert or delete columns. A new
-  column adds a letter to the column spec. Moving columns remains open.
+- In Editing mode, insert, delete or move rows, and insert, delete or move columns. A
+  new column adds a letter to the column spec. A moved column trades places with its
+  neighbour in every row and in the spec, taking `>{..}`, `[..]` and `<{..}` with its
+  letter. A `\multicolumn` over both columns stays; one that crosses the move, a
+  repeated spec (`*{n}{..}`) or a cell ending in a comment is refused with a message.
 - "Edit LaTeX" opens the source in place; leaving it shows the table again.
 
 ## 4. Quieter LaTeX cards
@@ -278,10 +283,14 @@ that keeps byte offsets, and the model.
 
 ## Testing
 
-The backend checkpoint passed 132 tests, typecheck and build. The build emitted Vite's
-chunk-size warning. The implementation session exercised the LaTeX grid and cards,
-new text previews and Word workflow with synthetic files. The agent UI end-to-end
-checks remain open.
+The working tree passes 146 tests, typecheck and build (Vite's chunk-size warning
+only). A live server with a temporary `REDLINE_HOME` and headless Chromium checked, on
+synthetic files: profile detection and its tooltip; an agent's `ui set` toast and Undo
+(which pins the person's value); `ui run goto.section` with Back; the refusal of
+person-only commands; `ask` answered in the page; the palette; profile protection;
+extension consent (served only once on, off again after a file changes, off with its
+error after a throw); Typst numbers, figures and images, matching Typst's own PDF;
+a Typst build into the PDF pane; LaTeX column moves. No page errors. `crossSite` refuses requests from other sites (`test/api.test.ts`).
 
 - Core: registry and coercion, profile detection, format detection, Typst scanning and
   counting, docx read/view/apply/export (synthetic documents built in the tests), LaTeX
@@ -308,12 +317,12 @@ checks remain open.
 - [x] §1.2 Profile detection, settings-comment keys and budget logic in `src/core/profiles.ts` and `src/core/count.ts`
 - [x] §1.3 JSON storage, UI routes, SSE and server discovery in `src/server/ui.ts`, `src/server/api.ts`, `src/server/serve.ts` and `vite.config.ts`
 
-### Remaining
+### In the working tree
 
-- [ ] §1.4 CLI, starting with `ui schema`, `ui` and `context`
-- [ ] §1.5 Page settings, profile layout, palette, page reports, agent toasts with Undo, inbox and tips
-- [ ] §1.6 Extension loader, consent prompts, registration API and CLI tooling
-- [ ] §1.7 Agent instructions, README and AGENTS.md
-- [ ] Agent UI CLI, API and browser smoke checks
-- [ ] §2.2 Typst heading numbering, dedicated image and figure previews, and successful PDF build smoke check
-- [ ] §3 LaTeX column moves
+- [x] §1.4 CLI: `ui schema|show|set|unset|run|profile|profiles`, `context`, `hint`, `ask`, `config`
+- [x] §1.5 Page settings, profile layout, palette, page reports, agent toasts with Undo, inbox and tips
+- [x] §1.6 Extension loader, consent prompts, registration API and CLI tooling (`ext`)
+- [x] §1.7 Agent instructions, README and AGENTS.md
+- [x] Agent UI CLI, API and browser smoke checks
+- [x] §2.2 Typst heading numbering, image and figure previews, and a successful PDF build
+- [x] §3 LaTeX column moves
