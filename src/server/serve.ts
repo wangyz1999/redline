@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApi } from "./api.js";
+import { writeServerInfo } from "./ui.js";
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist");
 
@@ -60,6 +61,10 @@ export function serve({ port, initial }: ServeOptions): Promise<Server> {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve(server));
+    server.listen(port, "127.0.0.1", () => {
+      // the CLI finds the page through this (redline ui run, redline ui)
+      void writeServerInfo(port).catch(() => undefined);
+      resolve(server);
+    });
   });
 }

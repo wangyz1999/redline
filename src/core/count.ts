@@ -39,6 +39,8 @@ export interface Config {
   compact: CompactMode;
   /** What the limit counts. */
   unit: Unit;
+  /** The page's profile for this file (core/profiles.ts), when the file names one. */
+  profile?: string;
 }
 
 export const DEFAULT_CONFIG: Config = { limit: null, eol: "lf", sections: "h1", compact: "off", unit: "chars" };
@@ -61,7 +63,7 @@ export function configSyntax(kind: Lang | Format): ConfigSyntax {
   return kind === "latex" ? "tex" : kind === "typst" ? "typst" : kind === "mdx" ? "mdx" : "html";
 }
 
-export function readConfig(src: string): { config: Config; range: [number, number] | null; syntax: ConfigSyntax | null } {
+function findConfig(src: string): { m: RegExpExecArray | null; syntax: ConfigSyntax | null } {
   let m: RegExpExecArray | null = null;
   let syntax: ConfigSyntax | null = null;
   for (const [kind, re] of SYNTAX_RE) {
@@ -71,6 +73,19 @@ export function readConfig(src: string): { config: Config; range: [number, numbe
       syntax = kind;
     }
   }
+  return { m, syntax };
+}
+
+/** Every key=value pair of the settings comment, as written. */
+export function configKeys(src: string): Record<string, string> {
+  const { m } = findConfig(src);
+  const out: Record<string, string> = {};
+  if (m) for (const [, key, value] of m[1].matchAll(/(\w+)\s*=\s*([^\s]+)/g)) out[key] = value;
+  return out;
+}
+
+export function readConfig(src: string): { config: Config; range: [number, number] | null; syntax: ConfigSyntax | null } {
+  const { m, syntax } = findConfig(src);
   const config: Config = { ...DEFAULT_CONFIG };
   if (!m) return { config, range: null, syntax: null };
   for (const [, key, value] of m[1].matchAll(/(\w+)\s*=\s*([^\s]+)/g)) {
@@ -79,6 +94,7 @@ export function readConfig(src: string): { config: Config; range: [number, numbe
     else if (key === "sections" && ["h1", "h2", "h3", "none"].includes(value)) config.sections = value as SectionMode;
     else if (key === "compact" && ["off", "safe", "max"].includes(value)) config.compact = value as CompactMode;
     else if (key === "unit" && (value === "chars" || value === "words")) config.unit = value;
+    else if (key === "profile" && /^[\w-]+$/.test(value)) config.profile = value;
   }
   return { config, range: [m.index, m.index + m[0].length], syntax };
 }
@@ -94,10 +110,56 @@ export function writeConfig(src: string, config: Config, kind: Lang | Format = "
   if (config.limit) parts.unshift(`limit=${config.limit}`);
   if (config.unit === "words") parts.splice(config.limit ? 1 : 0, 0, "unit=words");
   if (config.compact !== "off" && md && kind !== "plain" && kind !== "text") parts.push(`compact=${config.compact}`);
+  if (config.profile) parts.push(`profile=${config.profile}`);
   const { range, syntax } = readConfig(src);
   const body = parts.join(" ");
   const line = { tex: `% redline: ${body}\n`, typst: `// redline: ${body}\n`, mdx: `{/* redline: ${body} */}\n`, html: `<!-- redline: ${body} -->\n` }[syntax ?? configSyntax(kind)];
   return range ? src.slice(0, range[0]) + line + src.slice(range[1]) : line + src;
+}
+
+export const CONFIG_KEYS = ["limit", "unit", "eol", "sections", "compact", "profile"] as const;
+
+/**
+ * Set keys of the settings comment from strings (`limit=5000`, `limit=none`), checking each:
+ * what `redline config FILE KEY=VALUE` does.
+ */
+export function updateConfig(src: string, kind: Lang | Format, set: Record<string, string>): { ok: true; text: string; config: Config } | { ok: false; error: string } {
+  const config: Config = { ...readConfig(src).config };
+  for (const [key, raw] of Object.entries(set)) {
+    const v = raw.trim().toLowerCase();
+    const none = v === "" || v === "none" || v === "off" || v === "null";
+    switch (key) {
+      case "limit":
+        if (none) config.limit = null;
+        else if (/^\d+$/.test(v)) config.limit = Number(v);
+        else return { ok: false, error: "limit is a whole number, or none" };
+        break;
+      case "unit":
+        if (v !== "chars" && v !== "words") return { ok: false, error: "unit is chars or words" };
+        config.unit = v;
+        break;
+      case "eol":
+        if (v !== "lf" && v !== "crlf") return { ok: false, error: "eol is lf or crlf" };
+        config.eol = v;
+        break;
+      case "sections":
+        if (!["h1", "h2", "h3", "none"].includes(v)) return { ok: false, error: "sections is h1, h2, h3 or none" };
+        config.sections = v as SectionMode;
+        break;
+      case "compact":
+        if (!["off", "safe", "max"].includes(v)) return { ok: false, error: "compact is off, safe or max" };
+        config.compact = v as CompactMode;
+        break;
+      case "profile":
+        if (none) delete config.profile;
+        else if (/^[\w-]+$/.test(raw.trim())) config.profile = raw.trim();
+        else return { ok: false, error: "profile is a profile id (redline ui profiles)" };
+        break;
+      default:
+        return { ok: false, error: `no setting ${key} in the settings comment; keys: ${CONFIG_KEYS.join(", ")}` };
+    }
+  }
+  return { ok: true, text: writeConfig(src, config, kind), config };
 }
 
 /** YAML front matter at the top of a markdown file (blog posts): `---` lines around `key: value` lines. */

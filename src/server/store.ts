@@ -50,7 +50,7 @@ export function hashText(text: string): string {
   return createHash("sha1").update(text).digest("hex").slice(0, 16);
 }
 
-async function readJson<T>(file: string, fallback: T): Promise<T> {
+export async function readJson<T>(file: string, fallback: T): Promise<T> {
   try {
     return JSON.parse(await readFile(file, "utf8")) as T;
   } catch {
@@ -58,7 +58,7 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
   }
 }
 
-async function writeJson(file: string, value: unknown): Promise<void> {
+export async function writeJson(file: string, value: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify(value, null, 1));
 }
@@ -66,7 +66,7 @@ async function writeJson(file: string, value: unknown): Promise<void> {
 // One writer at a time per store file, so concurrent requests cannot interleave a
 // read-modify-write and drop an entry.
 const locks = new Map<string, Promise<unknown>>();
-function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+export function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = locks.get(key) ?? Promise.resolve();
   const next = prev.then(fn, fn);
   locks.set(

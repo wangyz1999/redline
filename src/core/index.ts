@@ -16,3 +16,5 @@ export * from "./texnav.js";
 export * from "./textable.js";
 export * from "./typst.js";
 export * from "./docx/index.js";
+export * from "./ui.js";
+export * from "./profiles.js";

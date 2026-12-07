@@ -23,6 +23,23 @@
  *   GET    /api/docx/export?path=&author=       a copy with tracked changes and comments (.docx)
  *   POST   /api/docx/reload?path=               start the working copy again from the .docx
  *
+ * The page's setup (server/ui.ts; core/ui.ts for the registry):
+ *
+ *   GET    /api/ui?path=&fresh=1                UiState: values with sources, profile and why,
+ *                                              budget panel, tips, CSS, extensions, inbox
+ *   PATCH  /api/ui              {path?, scope?, set, unset, by}   scope global | file | auto
+ *                                              (auto: each setting's own scope) { changes }
+ *   POST   /api/ui/profile      {path, id, by}  choose a profile for the file (null: automatic)
+ *   POST   /api/ui/run          {command, arg, by}   the open pages run a command
+ *   POST   /api/ui/report       {...}           the page says what it shows (ui/page.json)
+ *   POST   /api/ui/hint         {text, actions, file, by}
+ *   POST   /api/ui/ask          {text, choices, default, file, by}
+ *   POST   /api/ui/answer       {id, label}     { item }
+ *   POST   /api/ui/dismiss      {id}
+ *   GET    /api/ui/events                       server-sent events: "ui" {what}, "run" {command, arg, by}
+ *   POST   /api/ext/enable      {id}            /api/ext/disable {id, error}
+ *   GET    /api/ext/<id>/<file>                 a file of an extension that is on
+ *
  * A Word file is served as its working copy (server/docx.ts): the Doc's text is that
  * markdown, `docx` says where it lives, and writes go to it, never to the .docx.
  *
@@ -36,9 +53,26 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
-import { DOC_EXTENSIONS, DocxError, docStats, formatOf, hasPdf, isDocPath, langOf, type Format } from "../core/index.js";
+import { DOC_EXTENSIONS, DocxError, docStats, formatOf, hasPdf, isDocPath, langOf, uiCommand, uiSetting, type Detection, type Format } from "../core/index.js";
 import { applyDocx, DocxConflict, ensureWork, exportDocx, reloadDocx, workPath, type DocxState } from "./docx.js";
 import { builtPdf, compileTex, IMAGE_TYPES, readProject, resolveAsset, saveAsset, syncTexView } from "./tex.js";
+import {
+  addHint,
+  addQuestion,
+  answerItem,
+  dismissItem,
+  EXT_DIR,
+  extensionFile,
+  patchUi,
+  PROFILES_DIR,
+  setExtension,
+  setProfile,
+  UI_DIR,
+  uiState,
+  USER_CSS,
+  writeReport,
+  type Change as UiChange,
+} from "./ui.js";
 import {
   HOME,
   fileKey,
@@ -184,6 +218,41 @@ export interface ApiOptions {
 export function createApi(options: ApiOptions = {}) {
   const watched = new Map<string, Watched>();
 
+  // ---- the page's setup: pages listening, and the files that make it up
+  const uiClients = new Set<ServerResponse>();
+  const detections = new Map<string, Detection>();
+  let uiWatcher: FSWatcher | null = null;
+  let pendingWhat = new Set<string>();
+  let uiTimer: ReturnType<typeof setTimeout> | null = null;
+  const uiBroadcast = (event: string, data: unknown) => {
+    const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of uiClients) res.write(msg);
+  };
+  const onUiFile = (p: string) => {
+    const rel = path.relative(HOME, p).replace(/\\/g, "/");
+    if (/\.tmp$|^ui\/(page\.json|log\.jsonl)$/.test(rel)) return;
+    pendingWhat.add(rel.startsWith("ui/inbox") ? "inbox" : rel.startsWith("ui/") ? "settings" : rel.startsWith("profiles") ? "profiles" : rel.startsWith("extensions") ? "extensions" : "css");
+    if (uiTimer) clearTimeout(uiTimer);
+    uiTimer = setTimeout(() => {
+      uiBroadcast("ui", { what: [...pendingWhat] });
+      pendingWhat = new Set();
+    }, 80);
+  };
+  const watchUi = () => {
+    if (uiWatcher) return;
+    uiWatcher = watch([UI_DIR(), PROFILES_DIR(), USER_CSS(), EXT_DIR()], { ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 40, pollInterval: 20 } });
+    uiWatcher.on("all", (_e, p) => onUiFile(p));
+  };
+  const textOf = async (file: string) => (await readRaw(await textFile(file)).catch(() => null))?.text ?? null;
+  const uiFor = async (file: string | null, fresh: boolean) => {
+    const text = file ? await textOf(file) : null;
+    const key = file ? fileKey(file) : "";
+    const state = await uiState(file, text, fresh ? null : detections.get(key));
+    if (file && state.detection) detections.set(key, state.detection);
+    return state;
+  };
+  const by = (v: unknown) => (typeof v === "string" && /^[\w.-]{1,40}$/.test(v) ? v : "agent");
+
   const broadcast = (w: Watched, event: string, data: unknown) => {
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of w.clients) res.write(msg);
@@ -270,6 +339,7 @@ export function createApi(options: ApiOptions = {}) {
 
       case "POST /api/open": {
         const file = checkPath((await readBody(req)).path);
+        detections.delete(fileKey(file)); // opening a file picks its setup again
         const doc = await readDoc(file).catch(() => {
           throw new HttpError(404, `cannot read ${file}`);
         });
@@ -447,7 +517,120 @@ export function createApi(options: ApiOptions = {}) {
         }
       }
 
+      case "GET /api/ui": {
+        const file = q("path") ? checkPath(q("path")) : null;
+        return send(res, 200, await uiFor(file, q("fresh") === "1"));
+      }
+
+      case "PATCH /api/ui": {
+        const body = await readBody(req);
+        const file = body.path ? checkPath(body.path) : null;
+        const who = by(body.by);
+        const set: Record<string, unknown> = body.set && typeof body.set === "object" ? body.set : {};
+        const unset: string[] = Array.isArray(body.unset) ? body.unset : [];
+        const scopeOf = (id: string) => (body.scope === "global" || body.scope === "file" ? body.scope : uiSetting(id)?.scope === "file" && file ? "file" : "global");
+        const changes: UiChange[] = [];
+        for (const scope of ["global", "file"] as const) {
+          const s = Object.fromEntries(Object.entries(set).filter(([id]) => scopeOf(id) === scope));
+          const u = unset.filter((id) => scopeOf(id) === scope);
+          if (!Object.keys(s).length && !u.length) continue;
+          const r = await patchUi({ scope, file, set: s, unset: u, by: who });
+          if (!r.ok) throw new HttpError(400, r.error);
+          changes.push(...r.changes);
+        }
+        return send(res, 200, { changes });
+      }
+
+      case "POST /api/ui/profile": {
+        const body = await readBody(req);
+        const file = checkPath(body.path);
+        await setProfile(file, typeof body.id === "string" && body.id !== "auto" ? body.id : null, by(body.by));
+        return send(res, 200, { ok: true });
+      }
+
+      case "POST /api/ui/run": {
+        const body = await readBody(req);
+        const command = String(body.command ?? "");
+        const cmd = uiCommand(command);
+        if (!cmd && !command.startsWith("ext.")) throw new HttpError(404, `no command ${command}; see \`redline ui schema\``);
+        if (cmd?.personOnly && body.by !== "user") throw new HttpError(403, `${command} is for the person to run in the page`);
+        if (!uiClients.size) throw new HttpError(409, "no page is open: run `redline FILE` to open one");
+        uiBroadcast("run", { command, ...(body.arg !== undefined ? { arg: String(body.arg) } : {}), by: by(body.by) });
+        return send(res, 200, { delivered: uiClients.size });
+      }
+
+      case "POST /api/ui/report": {
+        const body = await readBody(req);
+        await writeReport(body);
+        return send(res, 200, { ok: true });
+      }
+
+      case "POST /api/ui/hint":
+      case "POST /api/ui/ask": {
+        const body = await readBody(req);
+        const file = body.file ? checkPath(body.file) : null;
+        const r =
+          route === "POST /api/ui/hint"
+            ? await addHint({ text: String(body.text ?? ""), by: by(body.by), file, actions: Array.isArray(body.actions) ? body.actions : [] })
+            : await addQuestion({ text: String(body.text ?? ""), by: by(body.by), file, choices: Array.isArray(body.choices) ? body.choices : [], default: body.default });
+        if (!r.ok) throw new HttpError(400, r.error);
+        return send(res, 200, r.item);
+      }
+
+      case "POST /api/ui/answer": {
+        const body = await readBody(req);
+        const item = await answerItem(String(body.id ?? ""), String(body.label ?? ""));
+        if (!item) throw new HttpError(404, "no open question with that id and choice");
+        return send(res, 200, { item });
+      }
+
+      case "POST /api/ui/dismiss": {
+        const body = await readBody(req);
+        return send(res, 200, { ok: await dismissItem(String(body.id ?? "")) });
+      }
+
+      case "GET /api/ui/events": {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store",
+          connection: "keep-alive",
+        });
+        res.write(": ok\n\n");
+        uiClients.add(res);
+        watchUi();
+        const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+        res.on("close", () => {
+          clearInterval(ping);
+          uiClients.delete(res);
+          if (!uiClients.size && uiWatcher) {
+            void uiWatcher.close();
+            uiWatcher = null;
+          }
+        });
+        return;
+      }
+
+      case "POST /api/ext/enable":
+      case "POST /api/ext/disable": {
+        const body = await readBody(req);
+        const ext = await setExtension(String(body.id ?? ""), route === "POST /api/ext/enable", typeof body.error === "string" ? body.error.slice(0, 500) : undefined);
+        if (!ext) throw new HttpError(404, `no extension ${body.id}`);
+        return send(res, 200, ext);
+      }
+
       default:
+        if (req.method === "GET" && url.pathname.startsWith("/api/ext/")) {
+          const [id, ...rest] = url.pathname.slice("/api/ext/".length).split("/").map(decodeURIComponent);
+          const hit = id && rest.length ? await extensionFile(id, rest.join("/")) : null;
+          if (!hit) throw new HttpError(404, "no such file in an extension that is on");
+          const ext = path.extname(hit.file).toLowerCase();
+          const type = ext === ".js" || ext === ".mjs" ? "text/javascript; charset=utf-8" : ext === ".css" ? "text/css; charset=utf-8" : ext === ".json" ? "application/json; charset=utf-8" : (IMAGE_TYPES[ext] ?? "text/plain; charset=utf-8");
+          const data = await readFile(hit.file).catch(() => null);
+          if (!data) throw new HttpError(404, "no such file in an extension that is on");
+          res.writeHead(200, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+          res.end(data);
+          return;
+        }
         throw new HttpError(404, `no route ${route}`);
     }
   }

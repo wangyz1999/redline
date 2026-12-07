@@ -1,7 +1,7 @@
 # Plan: agent-native redline, more formats, LaTeX tables
 
-As of 2026-12-06, `feat/agent-native` contains the LaTeX table grid, quieter cards and
-the new formats. The agent-native UI core and server are in the local working tree.
+As of 2026-12-06, `feat/agent-native` contains the LaTeX table grid, quieter cards,
+the new formats and the agent-native UI core and server checkpoint.
 Resume with §1.4, the CLI, then connect the page in §1.5. See the checklist for the
 remaining work and verification.
 
@@ -52,7 +52,7 @@ Each workstream ships on its own after `npm test`, `npm run typecheck` and
 
 ### 1.1 The registry (`src/core/ui.ts`)
 
-The local checkpoint defines `UI_SETTINGS`, `UI_COMMANDS`, typed coercion, value
+The core defines `UI_SETTINGS`, `UI_COMMANDS`, typed coercion, value
 provenance and parsing for hint and question actions. `test/ui.test.ts` covers these
 along with profile detection and settings comments. The CLI and page still need to
 consume the shared registry and verify parity with the existing controls.
@@ -91,12 +91,12 @@ Precedence: a profile the person or agent chose for this file, then
 `<!-- redline: profile=... -->` in the file, then detection.
 
 `budget.panel` takes an explicit `show` or `hide`. In `auto`, the **budget panel**
-shows when the profile lists it or the file sets a `limit=`. Profile selection and
-this visibility calculation are implemented locally. The page still needs to apply them.
+shows when the profile lists it or the file sets a `limit=`. The page still needs to
+apply the resolved profile and budget visibility.
 
 ### 1.3 Storage and API (`src/server/ui.ts`)
 
-The local checkpoint implements the JSON store, audit log, UI routes, file watcher,
+The backend implements the JSON store, audit log, UI routes, file watcher,
 page reports, and server discovery for both Vite and the standalone server. The store
 tracks who set each value. Protecting user-owned settings and profiles and restoring
 prior values through Undo are still part of the CLI and page integration.
@@ -177,7 +177,7 @@ Commands in `--action` / `--choice` are `ui run` commands or `set KEY=VALUE`.
 
 ### 1.6 Extensions
 
-The local server discovers extensions, tracks consent by content hash and serves files
+The server discovers extensions, tracks consent by content hash and serves files
 for enabled extensions. The page loader, registration API, enable prompts, error
 handling and CLI template and docs remain open.
 
@@ -278,7 +278,7 @@ that keeps byte offsets, and the model.
 
 ## Testing
 
-The local checkpoint passed 132 tests, typecheck and build. The build emitted Vite's
+The backend checkpoint passed 132 tests, typecheck and build. The build emitted Vite's
 chunk-size warning. The implementation session exercised the LaTeX grid and cards,
 new text previews and Word workflow with synthetic files. The agent UI end-to-end
 checks remain open.
@@ -303,8 +303,6 @@ checks remain open.
 - [x] §2.2 Plain text, MDX, Quarto and R Markdown (`665d08e`)
 - [x] §2.2 Typst live preview, budgets and PDF build wiring (`665d08e`)
 - [x] §2.3 Word working copy, Apply, and tracked export (`5b259c6`)
-
-### Local checkpoint (uncommitted)
 
 - [x] §1.1 Core registry and tests in `src/core/ui.ts` and `test/ui.test.ts`
 - [x] §1.2 Profile detection, settings-comment keys and budget logic in `src/core/profiles.ts` and `src/core/count.ts`
