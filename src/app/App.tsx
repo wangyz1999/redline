@@ -218,6 +218,7 @@ export function App() {
           body: what || "Edited outside redline",
           actions: summary.newSuggestions || summary.newComments || summary.newReplies ? [{ label: "Review", run: () => showPanelRight("review") }] : undefined,
           timeout: 7000,
+          key: "remote",
         });
         setFreshCards(new Set(summary.fresh));
         setTimeout(() => setFreshCards(new Set()), 4000);
@@ -332,7 +333,8 @@ export function App() {
         if (controller.back()) e.preventDefault();
         return;
       }
-      if (inTextField() || dialog || document.querySelector(".rl-pop")) return;
+      // menus, peeks and the palette take the keys; status toasts and chips do not
+      if (inTextField() || dialog || document.querySelector(".rl-pop:not([role=status])")) return;
       if (mod && k === "z") {
         e.preventDefault();
         if (e.shiftKey) controller.redo();
