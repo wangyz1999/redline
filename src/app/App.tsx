@@ -18,13 +18,13 @@ import { RightPanel } from "./components/RightPanel.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { TooltipLayer } from "./components/ui.tsx";
 import { api, type HistoryEntry } from "./lib/api.ts";
-import { describeSummary, isFeedItem } from "./lib/changes.ts";
+import { addSummaries, describeSummary, isFeedItem, isHumanAuthor, type RemoteSummary } from "./lib/changes.ts";
 import { registerPageCommands, runAction, runCommand, settingsPatch, PAGE_COMMANDS, type Handler, type PageCommandId } from "./lib/commands.ts";
 import { syncExtensions, useExtPanels } from "./lib/extensions.ts";
 import { I } from "./lib/icons.tsx";
 import { buildOutline, type OutlineItem } from "./lib/outline.ts";
 import { EDITOR_FONTS, READING_FONTS, chooseProfile, connectUi, fontFamily, loadUi, onRun, setSettings, useResolvedTheme, useSettings, useUi, type Settings } from "./lib/settings.ts";
-import { toast } from "./lib/toast.ts";
+import { dismiss, keyed, toast } from "./lib/toast.ts";
 import { cx, inTextField } from "./lib/util.ts";
 import { controller, useDoc } from "./state/controller.ts";
 
@@ -97,6 +97,8 @@ export function App() {
   const [filesFocus, setFilesFocus] = useState(0);
   const [booted, setBooted] = useState(false);
   const me = controller.author();
+  /** A run of agent writes, summed for the one toast that reports it. */
+  const remoteRef = useRef<RemoteSummary | null>(null);
   const resolvedTheme = useResolvedTheme(settings.theme);
 
   // ---- typography and theme variables
@@ -192,6 +194,9 @@ export function App() {
   const pending = parsed.changes.filter(isSuggestion).length;
   const budgetShown = ui ? ui.budget : stats?.config.limit != null;
   const rightTab = settings.rightTab === "budget" && !budgetShown ? "review" : settings.rightTab;
+  /** The review feed is on screen, so news shows there rather than in a toast. */
+  const reviewingRef = useRef(false);
+  reviewingRef.current = rightOpen && rightTab === "review" && !extTab.right;
   const leftTabs = ui?.profile?.panels?.left?.length ? ui.profile.panels.left : undefined;
   const comments = parsed.changes.filter((c) => isFeedItem(c) && !isSuggestion(c)).length;
 
@@ -210,18 +215,29 @@ export function App() {
   useEffect(() => {
     const offs = [
       controller.on("remote", ({ summary }) => {
-        const who = summary.authors.length ? summary.authors.map((a) => `@${a}`).join(", ") : "The agent";
-        const what = describeSummary(summary);
+        setFreshCards(new Set(summary.fresh));
+        setTimeout(() => setFreshCards(new Set()), 4000);
+        const news = describeSummary(summary);
+        // the review feed already shows what arrived (fresh cards light up): no toast over it
+        if (news && reviewingRef.current) {
+          const open = keyed("remote");
+          if (open) dismiss(open.id);
+          return;
+        }
+        // one toast for a run of writes: it updates in place with the running total
+        const total = (remoteRef.current = keyed("remote") && remoteRef.current ? addSummaries(remoteRef.current, summary) : summary);
+        const what = describeSummary(total);
+        const people = total.authors.filter((a) => isHumanAuthor(a, controller.author()));
+        const who = total.authors.length ? total.authors.map((a) => `@${a}`).join(", ") : "The agent";
         toast({
-          tone: "agent",
+          tone: total.authors.length && people.length === total.authors.length ? "info" : "agent",
+          who: total.authors[0],
           title: what ? `${who} updated the file` : "The file changed on disk",
           body: what || "Edited outside redline",
-          actions: summary.newSuggestions || summary.newComments || summary.newReplies ? [{ label: "Review", run: () => showPanelRight("review") }] : undefined,
+          actions: total.newSuggestions || total.newComments || total.newReplies ? [{ label: "Review", run: () => showPanelRight("review") }] : undefined,
           timeout: 7000,
           key: "remote",
         });
-        setFreshCards(new Set(summary.fresh));
-        setTimeout(() => setFreshCards(new Set()), 4000);
       }),
       controller.on("openThread", ({ id }) => {
         showPanelRight("review");
@@ -529,6 +545,7 @@ export function App() {
         const label = cmd?.label ?? command.split(".").pop()!;
         toast({
           tone: "agent",
+          who: by,
           title: `@${by}: ${label}${arg ? ` ${arg}` : ""}`,
           actions: command.startsWith("goto.") ? [{ label: "Back", run: () => controller.back() }] : undefined,
           timeout: 6000,

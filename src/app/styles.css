@@ -2445,3 +2445,13 @@ button.rl-peek-chip:hover {
   text-decoration: underline dotted var(--fg-subtle);
   text-underline-offset: 3px;
 }
+
+/* an agent's own mark (Claude Code, OpenAI) in place of an initial */
+.rl-avatar.is-mark,
+.cm-lp-chip-av.is-mark {
+  color: #fff;
+}
+[data-theme="dark"] .rl-avatar.is-mark,
+[data-theme="dark"] .cm-lp-chip-av.is-mark {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}

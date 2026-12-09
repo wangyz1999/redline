@@ -120,6 +120,18 @@ export function summarizeRemote(prev: string, next: string, lang: Lang = "markdo
   return out;
 }
 
+/** Two updates as one: what a single toast says about a run of agent writes. */
+export function addSummaries(a: RemoteSummary, b: RemoteSummary): RemoteSummary {
+  return {
+    newSuggestions: a.newSuggestions + b.newSuggestions,
+    goneSuggestions: a.goneSuggestions + b.goneSuggestions,
+    newComments: a.newComments + b.newComments,
+    newReplies: a.newReplies + b.newReplies,
+    fresh: [...new Set([...a.fresh, ...b.fresh])],
+    authors: [...new Set([...a.authors, ...b.authors])],
+  };
+}
+
 export function describeSummary(s: RemoteSummary): string {
   const parts: string[] = [];
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;

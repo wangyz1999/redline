@@ -5,6 +5,7 @@ import { Icon, I } from "../lib/icons.tsx";
 import { dismiss, useToasts } from "../lib/toast.ts";
 import { clock, cx, fmt } from "../lib/util.ts";
 import { Logo } from "./TopBar.tsx";
+import { Avatar } from "./ui.tsx";
 
 export function Banner({
   tone,
@@ -96,6 +97,11 @@ export function Toasts() {
     <div className="pointer-events-none fixed bottom-4 left-1/2 z-[70] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className="rl-toast rl-pop pointer-events-auto flex items-start gap-3 px-3.5 py-3" role="status">
+          {t.who ? (
+            <span className="mt-[1px] flex-none">
+              <Avatar name={t.who} tone={t.tone === "agent" ? "agent" : "human"} size={22} />
+            </span>
+          ) : (
           <span
             className={cx(
               "mt-[1px] grid h-[22px] w-[22px] flex-none place-items-center rounded-full text-[10.5px]",
@@ -108,6 +114,7 @@ export function Toasts() {
           >
             <Icon icon={t.tone === "agent" ? I.robot : t.tone === "success" ? I.check : t.tone === "info" ? I.info : I.warn} />
           </span>
+          )}
           <div className="min-w-0 flex-1">
             <div className="text-[12.5px] font-semibold">{t.title}</div>
             {t.body && <div className="mt-0.5 truncate text-[12px] text-muted">{t.body}</div>}

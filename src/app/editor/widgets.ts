@@ -2,21 +2,25 @@
 import { EditorView, WidgetType } from "@codemirror/view";
 import katex from "katex";
 import { I, svg } from "../lib/icons.tsx";
+import { markFor, markSvg } from "../lib/marks.ts";
 import { assetUrl, loadImage } from "../lib/pdfimage.ts";
 import { widgetHost } from "./host.ts";
+
+const escapeHtml = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class ChipWidget extends WidgetType {
   constructor(
     readonly id: number,
     readonly count: number,
     readonly tone: string,
-    readonly initial: string,
+    /** The last note's author. */
+    readonly who: string,
     readonly state: string,
   ) {
     super();
   }
   eq(o: ChipWidget) {
-    return o.id === this.id && o.count === this.count && o.tone === this.tone && o.initial === this.initial && o.state === this.state;
+    return o.id === this.id && o.count === this.count && o.tone === this.tone && o.who === this.who && o.state === this.state;
   }
   toDOM() {
     const el = document.createElement("span");
@@ -26,7 +30,11 @@ export class ChipWidget extends WidgetType {
     el.setAttribute("role", "button");
     el.setAttribute("aria-label", `Open comment thread (${this.count} ${this.count === 1 ? "note" : "notes"})`);
     el.title = "Open the thread";
-    el.innerHTML = `<span class="cm-lp-chip-av">${this.initial}</span>${svg(I.comment, "cm-lp-chip-ic")}${
+    const mark = this.tone === "agent" ? markFor(this.who) : undefined;
+    const av = mark
+      ? `<span class="cm-lp-chip-av is-mark" style="background:${mark.bg}" title="${mark.title}">${markSvg(mark, 14)}</span>`
+      : `<span class="cm-lp-chip-av">${escapeHtml((this.who[0] ?? "?").toUpperCase())}</span>`;
+    el.innerHTML = `${av}${svg(I.comment, "cm-lp-chip-ic")}${
       this.count > 1 ? `<span class="cm-lp-chip-n">${this.count}</span>` : ""
     }`;
     el.addEventListener("mousedown", (e) => {

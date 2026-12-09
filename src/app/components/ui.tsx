@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { Icon, I } from "../lib/icons.tsx";
+import { markFor } from "../lib/marks.ts";
 import { cx } from "../lib/util.ts";
 
 /** An icon button with an accessible name and a tooltip (`data-tip`, drawn by TooltipLayer). */
@@ -348,6 +349,17 @@ export function Confirm({
 }
 
 export function Avatar({ name, tone, size = 22 }: { name?: string; tone: "human" | "agent" | "anon"; size?: number }) {
+  const mark = tone === "agent" ? markFor(name) : undefined;
+  if (mark) {
+    const g = size * mark.scale;
+    return (
+      <span className="rl-avatar is-mark" style={{ width: size, height: size, background: mark.bg }} aria-hidden title={mark.title}>
+        <svg viewBox="0 0 24 24" width={g} height={g} fill="#fff" fillRule="evenodd">
+          <path clipRule="evenodd" d={mark.path} />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span className={cx("rl-avatar", `tone-${tone}`)} style={{ width: size, height: size, fontSize: size * 0.48 }} aria-hidden>
       {tone === "agent" ? <Icon icon={I.robot} /> : (name?.[0] ?? "?").toUpperCase()}

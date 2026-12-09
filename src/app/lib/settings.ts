@@ -222,6 +222,12 @@ interface AgentChange {
 
 const label = (id: string) => uiSetting(id)?.label ?? id;
 
+/** A value as a person reads it: a font by its name, not its id. */
+function say(id: string, value: UiValue): string {
+  const fonts = id === "reading.font" ? READING_FONTS : id === "editor.font" ? EDITOR_FONTS : null;
+  return fonts?.find((f) => f.id === value)?.label ?? showValue(id, value);
+}
+
 function announce(prev: UiState, next: UiState, path: string | null) {
   const byAgent = new Map<string, AgentChange[]>();
   for (const s of UI_SETTINGS) {
@@ -239,10 +245,11 @@ function announce(prev: UiState, next: UiState, path: string | null) {
   const prevChoice = prev.profile?.how === "chosen" ? prev.profile.id : null;
   if (profileBy && !byAgent.has(profileBy)) byAgent.set(profileBy, []);
   for (const [by, changes] of byAgent) {
-    const parts = changes.map((c) => `${label(c.id)} to ${showValue(c.id, c.to.value)}`);
+    const parts = changes.map((c) => `${label(c.id)} to ${say(c.id, c.to.value)}`);
     if (by === profileBy) parts.unshift(`the profile to ${p!.label}`);
     toast({
       tone: "agent",
+      who: by,
       title: `@${by} changed ${parts.join(", ")}`,
       actions: [{ label: "Undo", run: () => void undo(changes, by === profileBy ? { to: prevChoice } : null, path) }],
       timeout: 9000,

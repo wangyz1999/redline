@@ -244,7 +244,7 @@ function criticStep(ctx: LPContext) {
       if (thread.length) {
         const last = thread[thread.length - 1].note;
         const who = last.author ?? "?";
-        const widget = new ChipWidget(c.id, thread.length, authorTone(last.author, me), who[0].toUpperCase(), state.trim());
+        const widget = new ChipWidget(c.id, thread.length, authorTone(last.author, me), who, state.trim());
         replaceWith(notesFrom, c.end, Decoration.replace({ widget }), true);
         delims.add(notesFrom, c.end);
       } else hide(notesFrom, c.end);
