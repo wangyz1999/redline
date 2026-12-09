@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 170" aria-hidden="true">
+<defs>
+<filter id="plate-1-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+<mask id="plate-1-mp" maskUnits="userSpaceOnUse" x="0" y="0" width="180" height="170"><path class="d" data-order="3" pathLength="1" fill="none" stroke="#fff" stroke-width="46" d="M60 76C90 84 120 88 150 90"/></mask>
+<mask id="plate-1-mf" maskUnits="userSpaceOnUse" x="0" y="0" width="180" height="170"><path class="d" data-order="4" pathLength="1" fill="none" stroke="#fff" stroke-width="40" d="M188 60C160 50 130 34 100 22"/></mask>
+<path id="plate-1-s" d="M-6.8 -17C-6 -17.6 -5.4 -18 -4.8 -18.6C-3.8 -21 -1.2 -22 1.2 -21.2C3.6 -20.4 5.2 -18.2 6 -15.4C7.2 -11 8.8 -5.4 10.8 -0.4L15 12.6L10.6 5.4L11.6 14.6L7.6 3C5.6 1.2 3.6 0.4 1.4 -0.4C-2.2 -1.8 -5 -5.2 -5.8 -9.8C-6.2 -12.4 -6 -14.6 -5.2 -16.2C-5.8 -16.4 -6.2 -16.6 -6.8 -17Z"/>
+</defs>
+<path class="f" fill="#b8c49e" filter="url(#plate-1-rough)" transform="translate(-5 5)" d="M9 160C14 150 22 145 33 145C45 145 56 151 64 159C46 163 26 163 9 160Z"/>
+<g fill="none" stroke="#24211c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:calc(2.2px*var(--k,1))">
+<path class="d" data-order="1" pathLength="1" d="M26 62.4C25.4 94 24.8 126 24.6 160"/>
+<path class="d" data-order="1" pathLength="1" d="M8.4 77.6C20.6 76.2 32.8 74.8 45.6 73"/>
+<path class="d" data-order="1" pathLength="1" d="M13.8 76.8V71.2"/>
+<path class="d" data-order="1" pathLength="1" d="M40 74.2V68.6"/>
+<path class="d" data-order="2" pathLength="1" d="M6 159.6C28 157.6 56 157.8 84 160.6"/>
+<path class="d" data-order="2" pathLength="1" d="M15.4 158C14.8 153.4 13 150 10.2 147.6"/>
+<path class="d" data-order="2" pathLength="1" d="M17.4 158C18 152.6 19.8 148.8 22.8 146.4"/>
+<path class="d" data-order="2" pathLength="1" d="M19.6 158.2C21 155 23.2 153.2 26.2 152.6"/>
+<path class="d" data-order="2" pathLength="1" d="M39.4 157.6C39 154.2 37.4 151.6 35 150.2"/>
+<path class="d" data-order="2" pathLength="1" d="M41 157.4C41.8 153.6 43.8 150.8 46.8 149.6"/>
+</g>
+<g fill="#24211c" mask="url(#plate-1-mp)">
+<use href="#plate-1-s" transform="translate(80 85) rotate(-3) scale(.84)"/>
+<use href="#plate-1-s" transform="translate(101.6 89.8) rotate(2) scale(.84)"/>
+<use href="#plate-1-s" transform="translate(128.6 92.6) scale(-.84 .84)"/>
+</g>
+<g fill="#24211c" mask="url(#plate-1-mf)">
+<path transform="translate(152 56) rotate(-16) scale(.8)" d="M-2.4 0.2C-2.2 -1.2 -0.8 -2 0.8 -2C2.6 -2.2 3.8 -3.4 4.8 -5.4C7.2 -10.4 11.6 -15.6 19.6 -19C15 -13.4 11.8 -7.8 10.8 -2.4L25.8 -5.6L16.6 0.2L25 6.4L10.8 2.6C12 7.8 15.2 12.4 20.2 16C12.6 14.6 7.8 10.8 5.2 6C4.2 3.8 3 2.6 1 2.4C-0.6 2.2 -2.4 1.6 -2.4 0.2Z"/>
+<path transform="translate(108 26) rotate(6) scale(.74)" d="M-2.2 0.4C-2 -1 -0.6 -1.8 0.8 -1.8C2.4 -1.8 3.6 -2.8 4.6 -4.4C7.6 -9 12.4 -12.6 21 -14.6C15.4 -10.4 12 -6.2 10.6 -2L24.4 -2.6L16 1.2L22.4 7.4L10.4 2.6C12.6 6 15.8 8.6 20.4 10.4C13.4 10.6 8.4 8.4 5.4 5.2C4.2 3.6 2.8 2.6 1 2.4C-0.6 2.2 -2.2 1.8 -2.2 0.4Z"/>
+</g>
+<path class="d r" data-order="6" pathLength="1" fill="none" stroke="#c23a2c" stroke-width="2.6" stroke-linecap="round" d="M40 68.8C74 90 128 98 186 92"/>
+</svg>

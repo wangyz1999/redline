@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 520" aria-hidden="true">
+<defs>
+<filter id="hero-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+<mask id="hero-mw" maskUnits="userSpaceOnUse" x="-10" y="-10" width="80" height="70"><path class="d" data-order="5" pathLength="1" fill="none" stroke="#fff" stroke-width="36" d="M52 2C49 16 44 28 30 30C20 31 12 27 0 22"/></mask>
+</defs>
+<g class="f" filter="url(#hero-rough)" transform="translate(-6 6)">
+<path fill="#e5c56f" d="M571 94C570 121 547 143 519 142C491 141 469 119 470 91C471 63 494 41 522 42C549 43 572 66 571 94Z"/>
+<path fill="#b8c49e" d="M24 480C96 404 206 338 342 300C438 273 530 260 604 258C628 257.4 648 258.6 668 261V440C602 442 498 452 404 474C338 490 290 503 256 510C164 508 84 497 24 480Z"/>
+</g>
+<g class="f" fill="#4f6f3a">
+<path d="M331 353C323 340 310 335 297 339C304 350 317 355 331 353Z"/>
+<path d="M331 352C336 338 349 331 362 333C358 345 346 352 331 352Z"/>
+<path d="M421 324C414 313 403 309 392 312C398 322 409 326 421 324Z"/>
+<path d="M421 323C425 311 436 305 447 307C444 317 434 323 421 323Z"/>
+<path d="M507 292C501 283 492 280 483 282C488 290 497 294 507 292Z"/>
+<path d="M507 291C510 281 519 276 528 278C526 286 518 291 507 291Z"/>
+</g>
+<g fill="none" stroke="#24211c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:calc(2.2px*var(--k,1))">
+<path class="d" data-order="1" pathLength="1" d="M24 480C96 404 206 338 342 300C438 273 530 260 604 258C628 257.4 648 258.6 668 261"/>
+<path class="d" data-order="1" pathLength="1" d="M112 496C192 440 298 396 428 366C524 345 602 334 668 332"/>
+<path class="d" data-order="1" pathLength="1" d="M224 512C302 470 400 438 512 420C572 410 624 405 668 404"/>
+<path class="d" data-order="1" pathLength="1" d="M420 494C486 478 566 468 664 465"/>
+<path class="d" data-order="1" pathLength="1" d="M574 510C604 507 632 505 660 505"/>
+<path class="d" data-order="2" pathLength="1" d="M233.6 432C234.6 410 236 390 237.8 366"/>
+<path class="d" data-order="2" pathLength="1" d="M591.4 302C590.6 278 589.8 254 589.4 232"/>
+<path class="d" data-order="3" pathLength="1" d="M330 393C329 380 329.6 366 331 353"/>
+<path class="d" data-order="3" pathLength="1" d="M420 358C419.2 347 419.6 335 421 324"/>
+<path class="d" data-order="3" pathLength="1" d="M506 320C505.4 311 505.8 301 507 292"/>
+<path class="d" data-order="4" pathLength="1" d="M572 90C570 62 546 40 518 41C489 42 468 66 469 94C470 122 493 144 522 142"/>
+</g>
+<g transform="translate(548.4 162.3) scale(1.4)">
+<g mask="url(#hero-mw)">
+<path fill="#24211c" d="M3 23.2C6.2 21.8 9.4 21 12.2 20.4C13.8 17 17 15.4 20.8 15.4C25.4 15.4 29 16.6 33 18.6C36.4 20.2 39 21.6 41.6 21.6C43.4 16.8 45.6 12 48.6 7.6C49.6 6.2 53.4 6.8 53.2 8.8C52.6 14.6 51.2 20.4 49 25C47.6 35 39.6 42 29.6 42C20 42 12 37.4 10.6 31.2C10.2 29 11 26.2 12.6 23.6C9.4 23.6 6.2 23.6 3 23.2Z"/>
+<path fill="#f5f0e6" d="M16.4 19.8C16.4 18.8 18 18.4 18.6 19.4C18.8 20.4 17.2 20.8 16.4 19.8Z"/>
+</g>
+<path class="d" data-order="5" pathLength="1" fill="none" stroke="#24211c" stroke-width="1.7" stroke-linecap="round" d="M26.4 41.6 27.6 49.8 24.6 50.6M32 41.8 31 49.8 28.4 50.4"/>
+</g>
+<path class="d r" data-order="6" pathLength="1" fill="none" stroke="#c23a2c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M229.4 409C230.4 402 232.6 395.6 237 391.4C302 380 452 334 590.4 265.4C594.6 263.4 597.2 266.6 596.4 271.6"/>
+</svg>

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- head -->
+<link rel="preload" href="/node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/node_modules/@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  (function (d) {
+    var h = d.documentElement, m = function (q) { return matchMedia(q).matches; };
+    h.classList.add("js");
+    if (m("(prefers-reduced-motion: no-preference) and (min-width: 720px)")) h.classList.add("hero-play");
+    setTimeout(function () { if (!window.rl) h.classList.remove("js", "hero-play"); }, 4000);
+  })(document);
+</script>
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+<div class="page">
+
+<header class="top col">
+  <a class="lockup" href="./" aria-label="redline"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64"><path fill="#4f6f3a" d="M28.4 47.9C21.4 34.9 28.8 15.9 56.7 6.5 48.3 16.8 38 32.2 30.6 48.1ZM32.6 47.8C38.9 33.8 47.4 19.5 56.7 6.5 60.6 23.5 53 41.2 32.6 47.8Z"/><path fill="#c23a2c" d="M7.4 48.6C22.8 47.8 40.4 45.9 56.6 43.5 59.2 43.1 59.8 47 57.2 47.5 40.8 50.8 23.4 54.4 8 56.4 3.4 57 2.8 48.8 7.4 48.6Z"/><path fill="#24211c" d="M77.49 40.82Q77.49 37.16 78.45 34.76Q79.41 32.36 81.01 31.17Q82.61 29.99 84.52 29.99Q86.61 29.99 87.74 31.23Q88.86 32.47 88.86 34.84Q88.86 36.65 88.17 37.54Q87.47 38.42 86.36 38.42Q85.18 38.42 84.58 37.79Q83.98 37.17 83.98 36.01V35.19Q83.98 34.37 83.6 33.97Q83.22 33.58 82.45 33.58Q81.37 33.58 80.45 34.39Q79.52 35.2 78.96 36.8Q78.39 38.4 78.39 40.76ZM78.13 31.83 78.39 37.39V49.35Q78.39 50.21 78.69 50.68Q78.98 51.15 79.75 51.26L81.62 51.48Q82.23 51.57 82.52 51.93Q82.82 52.3 82.82 52.8Q82.82 53.35 82.46 53.67Q82.11 54 81.4 54H71.69Q71.03 54 70.67 53.69Q70.31 53.37 70.31 52.8Q70.31 52.33 70.55 52.02Q70.78 51.71 71.24 51.48L72.18 51.26Q72.78 51.06 73.01 50.67Q73.25 50.27 73.25 49.35V36.21Q73.25 35.4 73.03 35.07Q72.81 34.74 72.29 34.62L70.85 34.55Q70.33 34.37 70.12 34.09Q69.9 33.82 69.9 33.41Q69.9 32.95 70.19 32.62Q70.49 32.28 71.21 32.02L74.83 30.71Q75.63 30.42 76.11 30.31Q76.6 30.19 76.93 30.19Q77.45 30.19 77.75 30.56Q78.05 30.92 78.13 31.83ZM111.27 38.95Q111.27 40.52 110.45 41.33Q109.63 42.14 108.06 42.14H93.7V39.93H104.42Q105.91 39.93 105.91 38.47Q105.91 35.93 104.58 34.38Q103.24 32.82 101.08 32.82Q99.31 32.82 97.94 33.81Q96.57 34.8 95.79 36.62Q95.01 38.43 95.01 40.95Q95.01 45.67 97.19 48.16Q99.38 50.66 102.87 50.66Q105.3 50.66 106.99 49.48Q108.67 48.3 109.44 46.73Q109.76 46.3 110.03 46.13Q110.31 45.96 110.6 45.96Q110.96 45.96 111.18 46.25Q111.39 46.54 111.36 47.09Q111.19 49.01 109.95 50.71Q108.71 52.41 106.58 53.47Q104.44 54.54 101.55 54.54Q98.09 54.54 95.54 53.02Q93 51.49 91.62 48.76Q90.24 46.03 90.24 42.44Q90.24 38.88 91.6 36.06Q92.97 33.24 95.56 31.61Q98.16 29.99 101.79 29.99Q104.62 29.99 106.75 31.14Q108.88 32.3 110.08 34.33Q111.27 36.36 111.27 38.95ZM131.35 49.5 131.13 49.21V20.25Q131.13 19.44 130.91 19.11Q130.69 18.78 130.17 18.66L128.74 18.59Q128.22 18.41 128 18.13Q127.79 17.86 127.79 17.45Q127.79 16.99 128.07 16.66Q128.36 16.33 129.1 16.06L132.62 14.8Q133.52 14.46 134.02 14.35Q134.51 14.23 134.92 14.23Q135.57 14.23 135.92 14.64Q136.28 15.05 136.28 15.74V49.35Q136.28 50.25 136.54 50.67Q136.8 51.08 137.34 51.26L138.28 51.48Q138.73 51.72 138.97 52.02Q139.21 52.33 139.21 52.8Q139.21 53.37 138.85 53.69Q138.49 54 137.83 54H134.03Q132.83 54 132.09 53.28Q131.35 52.56 131.35 51.3ZM113.84 42.76Q113.84 38.59 115.29 35.75Q116.74 32.91 119.22 31.45Q121.69 29.99 124.78 29.99Q127.68 29.99 129.94 31.45Q132.2 32.9 133.54 35.4L132.18 37.61Q130.97 35.25 129.26 34.13Q127.55 33.01 125.55 33.01Q123.76 33.01 122.31 34.09Q120.86 35.17 120.01 37.23Q119.16 39.28 119.16 42.2Q119.16 45.07 120 47.08Q120.84 49.1 122.29 50.15Q123.75 51.2 125.58 51.2Q127.74 51.2 129.45 49.95Q131.17 48.71 132.41 46.45L133.28 48.15Q131.5 51.15 128.97 52.85Q126.43 54.54 123.4 54.54Q120.58 54.54 118.42 53.11Q116.26 51.68 115.05 49.03Q113.84 46.38 113.84 42.76ZM149.05 15.74V49.35Q149.05 50.27 149.28 50.67Q149.52 51.07 150.11 51.26L151.05 51.48Q151.51 51.71 151.75 52.02Q151.98 52.33 151.98 52.8Q151.98 53.37 151.62 53.69Q151.27 54 150.6 54H142.35Q141.68 54 141.33 53.69Q140.97 53.37 140.97 52.8Q140.97 52.33 141.2 52.02Q141.44 51.71 141.9 51.48L142.84 51.26Q143.43 51.07 143.67 50.67Q143.9 50.27 143.9 49.35V20.25Q143.9 19.44 143.68 19.11Q143.47 18.78 142.94 18.66L141.51 18.59Q140.99 18.41 140.77 18.13Q140.56 17.86 140.56 17.45Q140.56 16.99 140.85 16.66Q141.13 16.33 141.87 16.06L145.39 14.8Q146.3 14.46 146.79 14.35Q147.28 14.23 147.69 14.23Q148.35 14.23 148.7 14.64Q149.05 15.05 149.05 15.74ZM161.95 31.7V49.35Q161.95 50.26 162.19 50.66Q162.42 51.06 163.02 51.26L163.96 51.48Q164.41 51.7 164.65 52.01Q164.89 52.33 164.89 52.8Q164.89 53.37 164.53 53.69Q164.17 54 163.51 54H155.26Q154.58 54 154.23 53.69Q153.88 53.37 153.88 52.8Q153.88 52.33 154.11 52.01Q154.35 51.7 154.8 51.48L155.75 51.26Q156.34 51.06 156.58 50.66Q156.81 50.26 156.81 49.35V36.21Q156.81 35.4 156.59 35.07Q156.37 34.74 155.85 34.62L154.42 34.55Q153.9 34.37 153.68 34.09Q153.47 33.82 153.47 33.41Q153.47 32.95 153.75 32.62Q154.04 32.29 154.78 32.02L158.3 30.76Q159.2 30.42 159.7 30.31Q160.19 30.19 160.6 30.19Q161.25 30.19 161.6 30.6Q161.95 31.01 161.95 31.7ZM159.01 25.74Q157.37 25.74 156.39 24.79Q155.4 23.84 155.4 22.31Q155.4 20.77 156.39 19.82Q157.37 18.87 159.01 18.87Q160.64 18.87 161.63 19.81Q162.62 20.75 162.62 22.3Q162.62 23.84 161.63 24.79Q160.64 25.74 159.01 25.74ZM174.85 31.7V49.35Q174.85 50.3 175.07 50.74Q175.28 51.17 175.89 51.37L176.86 51.62Q177.66 52.01 177.66 52.8Q177.66 54 176.38 54H168.15Q167.49 54 167.13 53.69Q166.77 53.37 166.77 52.8Q166.77 52.33 167.01 52.02Q167.24 51.71 167.7 51.48L168.64 51.26Q169.24 51.07 169.47 50.67Q169.71 50.27 169.71 49.35V36.21Q169.71 35.4 169.49 35.07Q169.27 34.74 168.75 34.62L167.31 34.55Q166.79 34.37 166.58 34.09Q166.36 33.82 166.36 33.41Q166.36 32.95 166.65 32.62Q166.93 32.29 167.67 32.02L171.19 30.76Q172.1 30.42 172.59 30.31Q173.08 30.19 173.49 30.19Q174.15 30.19 174.5 30.6Q174.85 31.01 174.85 31.7ZM174.22 37.43 173 36.03 174.07 34.94Q176.54 32.41 178.86 31.2Q181.19 29.99 183.49 29.99Q186.53 29.99 188.24 31.86Q189.96 33.73 189.96 36.98V49.35Q189.96 50.27 190.19 50.67Q190.43 51.07 191.02 51.26L191.96 51.48Q192.42 51.71 192.66 52.02Q192.89 52.33 192.89 52.8Q192.89 53.37 192.53 53.69Q192.18 54 191.51 54H183.28Q182 54 182 52.8Q182 52.01 182.81 51.62L183.77 51.37Q184.38 51.17 184.6 50.74Q184.81 50.3 184.81 49.35V38.3Q184.81 36.13 183.76 34.98Q182.71 33.83 180.84 33.83Q179.4 33.83 177.94 34.49Q176.49 35.14 175.07 36.58ZM215.6 38.95Q215.6 40.52 214.78 41.33Q213.96 42.14 212.38 42.14H198.03V39.93H208.75Q210.24 39.93 210.24 38.47Q210.24 35.93 208.91 34.38Q207.57 32.82 205.41 32.82Q203.64 32.82 202.27 33.81Q200.9 34.8 200.12 36.62Q199.33 38.43 199.33 40.95Q199.33 45.67 201.52 48.16Q203.71 50.66 207.2 50.66Q209.63 50.66 211.31 49.48Q213 48.3 213.77 46.73Q214.08 46.3 214.36 46.13Q214.64 45.96 214.92 45.96Q215.29 45.96 215.5 46.25Q215.72 46.54 215.69 47.09Q215.51 49.01 214.28 50.71Q213.04 52.41 210.91 53.47Q208.77 54.54 205.88 54.54Q202.42 54.54 199.87 53.02Q197.33 51.49 195.95 48.76Q194.56 46.03 194.56 42.44Q194.56 38.88 195.93 36.06Q197.29 33.24 199.89 31.61Q202.49 29.99 206.12 29.99Q208.94 29.99 211.07 31.14Q213.21 32.3 214.4 34.33Q215.6 36.36 215.6 38.95Z"/></svg></a>
+</header>
+
+<main>
+  <section class="hero col" aria-labelledby="title">
+    <div class="hero-text">
+      <h1 id="title">
+        <span class="vh">redline: Your agent suggests. You decide.</span>
+        <span class="tl" aria-hidden="true">
+          <span class="ln">Your agent</span>
+          <span class="ln ln-edit"><del>decides<svg class="strike" viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M1.6 5.9C24 5.6 52 5 78 4.3 86 4.1 93 3.8 98.2 3.4 99.6 3.3 99.8 5 98.4 5.3 92 6.4 84 7 76 7.4 52 8.4 26 8.9 2.4 9.1 0.2 9.1-0.4 6 1.6 5.9Z"/></svg></del><ins>suggests.<svg class="uline" viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0.8 4.4C20 5.2 44 5.6 66 5.2 78 5 89 4.4 98.6 3.4 100.2 3.3 100.4 5.6 98.8 5.9 88 7.4 76 8.2 64 8.4 42 8.8 20 8.2 1.2 6.8-0.6 6.7-0.8 4.3 0.8 4.4Z"/></svg></ins></span>
+          <span class="ln">You decide.</span>
+        </span>
+      </h1>
+      <p class="lede">Review an AI agent's edits to your markdown or LaTeX file as tracked changes, while it stays plain text.</p>
+      <p class="links"><a href="#install">Install</a><a href="https://github.com/wangyz1999/redline">GitHub</a></p>
+    </div>
+    <div class="art art-hero" data-art="hero" aria-hidden="true"></div>
+  </section>
+
+  <section class="scene col" id="file" data-side="r" aria-labelledby="s1">
+    <div class="row">
+      <p class="num" aria-hidden="true">I</p>
+      <div class="txt">
+        <h2 id="s1"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3.2 0.6C4.6 20 4.8 52 4.2 99.2 3 99.8 1.6 99.6 1.5 98.6 1 70 1.2 34 2.2 1 2.4 0 3 0 3.2 0.6Z"/></svg>The file is the conversation</h2>
+        <p>Your agent writes suggestions into the file in CriticMarkup; each appears on the page as it lands.</p>
+      </div>
+      <aside class="note"><p>Claude Code, Codex, any agent that edits files. <span class="nw">No plugin, no MCP.</span></p></aside>
+    </div>
+    <figure class="plate" data-n="1" data-s="10">
+      <div class="mat">
+        <div class="screen tall">
+          <picture>
+            <source srcset="media/plate-1-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-1.webp" width="1200" height="862" decoding="async" alt="A short essay on lichen in redline. In a terminal strip below, the writer asks: &quot;suggest edits to lichen.md, following redline rules&quot;. As the agent edits the file, its nine suggestions appear on the page one by one, struck in red and written in green, and its edit lines scroll past in the strip.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">I.</span> First pass</figcaption>
+      <div class="art" data-art="plate-1" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="scene col" id="review" data-side="l" aria-labelledby="s2">
+    <div class="row">
+      <p class="num" aria-hidden="true">II</p>
+      <div class="txt">
+        <h2 id="s2"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M2.8 0.4C4.4 24 4.6 60 3.9 99.4 2.8 99.9 1.4 99.6 1.4 98.4 1.2 64 1.4 30 1.9 0.8 2.1-0.1 2.6-0.1 2.8 0.4Z"/></svg>The last word</h2>
+        <p>Deletions in red, insertions in green. Accept or reject each with a key, and undo anything.</p>
+      </div>
+      <aside class="note keys"><kbd>j</kbd><kbd>k</kbd><kbd>a</kbd><kbd>r</kbd></aside>
+    </div>
+    <figure class="plate" data-n="2" data-s="9">
+      <div class="mat">
+        <div class="screen">
+          <picture>
+            <source srcset="media/plate-2-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-2.webp" width="1200" height="750" loading="lazy" decoding="async" alt="The cursor steps through the agent's suggestions with the keyboard. Three are accepted: the struck words vanish and the green text becomes ordinary text. A fourth, which would cut &quot;and it is not waiting for anything&quot;, is rejected, and the sentence stays as written.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">II.</span> Three kept, one refused</figcaption>
+      <div class="art" data-art="plate-2" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="scene col" id="margin" data-side="r" aria-labelledby="s3">
+    <div class="row">
+      <p class="num" aria-hidden="true">III</p>
+      <div class="txt">
+        <h2 id="s3"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3.4 0.8C4.8 22 4.6 56 4 99 2.9 99.8 1.5 99.5 1.6 98.5 1.1 68 1.3 32 2.3 1.2 2.6 0.1 3.2 0.1 3.4 0.8Z"/></svg>The margin answers</h2>
+        <p>Comment on any phrase. The agent replies beneath it, in the file, on its next turn.</p>
+      </div>
+      <aside class="note"><blockquote><p lang="la"><i>Hanc marginis exiguitas non caperet.</i></p><p>This margin is too narrow to hold it.</p></blockquote><p class="by">Fermat</p></aside>
+    </div>
+    <figure class="plate" data-n="3" data-s="11">
+      <div class="mat">
+        <div class="screen">
+          <picture>
+            <source srcset="media/plate-3-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-3.webp" width="1200" height="750" loading="lazy" decoding="async" alt="In a letter to a friend, the writer selects &quot;they are in Africa, Gilbert&quot; and comments &quot;Too cheeky for Ruth?&quot;. A moment later the agent's reply appears beneath it in the same thread: &quot;Fond, not cheeky. It is the line she will remember; I would keep it.&quot;">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">III.</span> Asked and answered</figcaption>
+      <div class="art" data-art="plate-3" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="scene col" id="limit" data-side="l" aria-labelledby="s4">
+    <div class="row">
+      <p class="num" aria-hidden="true">IV</p>
+      <div class="txt">
+        <h2 id="s4"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3 0.5C4.5 26 4.7 58 4.1 99.3 2.9 99.9 1.5 99.6 1.5 98.6 1.1 66 1.3 31 2 0.9 2.2 0 2.8 0 3 0.5Z"/></svg>Within the limit</h2>
+        <p>Set a word or character limit per section. Each cut is counted the moment it arrives.</p>
+      </div>
+      <aside class="note"><blockquote><p>I have made this one longer only because I lacked the leisure to make it shorter.</p></blockquote><p class="by">Pascal, 1656</p></aside>
+    </div>
+    <figure class="plate" data-n="4" data-s="12">
+      <div class="mat">
+        <div class="screen">
+          <picture>
+            <source srcset="media/plate-4-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-4.webp" width="1200" height="750" loading="lazy" decoding="async" alt="A LaTeX paper whose abstract is over its limit: the budget reads 116 of 100 words, in red. The agent's cuts arrive one at a time, and the count falls to 110, 105, 102, then 98, back under the limit, and finally 95. The writer then copies the abstract's clean text.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">IV.</span> 116 words to 95</figcaption>
+      <div class="art" data-art="plate-4" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="scene col" id="latex" data-side="r" aria-labelledby="s5">
+    <div class="row">
+      <p class="num" aria-hidden="true">V</p>
+      <div class="txt">
+        <h2 id="s5"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3.1 0.7C4.7 21 4.7 57 4 99.1 2.8 99.8 1.4 99.6 1.5 98.5 1.2 67 1.2 33 2.1 1.1 2.3 0.1 2.9 0 3.1 0.7Z"/></svg>As it prints</h2>
+        <p>The .tex itself, drawn with numbered sections, math and citations from your .bib. Nothing is converted.</p>
+      </div>
+    </div>
+    <figure class="plate" data-n="5" data-s="11">
+      <div class="mat">
+        <div class="screen">
+          <picture>
+            <source srcset="media/plate-5-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-5.webp" width="1200" height="750" loading="lazy" decoding="async" alt="The same paper drawn as it prints: a numbered introduction, author-year citations and a numbered equation. The cursor rests on &quot;Orme et al. (2021)&quot; and a card opens with the bibliography entry, then on &quot;Eq. (1)&quot; and the equation appears in a card. Last, the view splits to show the .tex source beside the page.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">V.</span> A citation, unfolded</figcaption>
+      <div class="art" data-art="plate-5" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="install col" id="install" aria-labelledby="s6">
+    <div class="row">
+      <div class="txt">
+        <h2 id="s6">Install</h2>
+        <p>Node 20 or later.</p>
+        <div class="code">
+<pre><code><span>git clone https://github.com/wangyz1999/redline &amp;&amp; cd redline
+</span><span>npm install &amp;&amp; npm run build &amp;&amp; npm link
+</span><span>redline skill --install    <span class="cm"># optional: the Claude Code skill</span>
+</span><span>redline draft.md</span></code></pre>
+          <button class="copy" type="button" data-tip="Copy" aria-label="Copy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 6.9 15.6 6.6 15.9 16.2 7.1 16.4Z"/><path d="M12.6 4.4 12.4 3.6 4 3.8 4.3 13.3 5.1 13.3"/></svg></button>
+          <span class="vh" role="status"></span>
+        </div>
+        <p>Then ask your agent to suggest edits, following <code>redline rules</code>.</p>
+      </div>
+      <div class="art art-side" data-art="install" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="closing col" aria-label="Closing">
+    <div class="row">
+      <div class="txt">
+        <p>Your document stays a file on your machine, every version kept. Shared, it opens only to those you invite.</p>
+      </div>
+      <aside class="note"><blockquote><p lang="la"><i>Delere licebit quod non edideris.</i></p><p>You may delete what you have not published.</p></blockquote><p class="by">Horace</p></aside>
+    </div>
+    <div class="row end">
+      <p class="txt sign"><i>Yours, in plain text,</i><br><span class="name">redline</span></p>
+      <div class="art art-side art-close" data-art="closing" aria-hidden="true"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot col">
+  <a href="https://github.com/wangyz1999/redline">GitHub</a><span>2026</span>
+</footer>
+
+</div>
+</body>
+</html>

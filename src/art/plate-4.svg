@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 170" aria-hidden="true">
+<defs>
+<filter id="plate-4-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="9" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+<path id="plate-4-l" d="M0 0C2.6 -4.4 7.6 -6.2 12.6 -5C14.6 -4.6 16.4 -3.4 17.4 -2C14.8 1.6 10.4 3.2 6 2.8C3.4 2.6 1.2 1.6 0 0Z"/>
+<path id="plate-4-p" d="M0 0C-2.4 2 -3.2 5 -5.4 8.6C-7.6 12.6 -6 17.8 0 18.2C6 18.4 7.8 13 5.6 9C3.6 5.2 2.4 2.2 0 0Z"/>
+</defs>
+<g class="f" fill="#b8c49e" filter="url(#plate-4-rough)" transform="translate(-4 4)">
+<use href="#plate-4-l" transform="translate(22 115.4) rotate(-128)"/>
+<use href="#plate-4-l" transform="translate(40 116) rotate(-62)"/>
+<use href="#plate-4-l" transform="translate(62 116.6) rotate(-118)"/>
+<use href="#plate-4-l" transform="translate(110 116.2) rotate(-124)"/>
+<use href="#plate-4-l" transform="translate(128 115.8) rotate(-58)"/>
+<use href="#plate-4-l" transform="translate(150 116) rotate(-112)"/>
+<use href="#plate-4-l" transform="translate(160 115.4) rotate(-48)"/>
+<use href="#plate-4-l" transform="translate(30 80.2) rotate(-122)"/>
+<use href="#plate-4-l" transform="translate(48 80.6) rotate(-56)"/>
+<use href="#plate-4-l" transform="translate(70 80.8) rotate(-126)"/>
+<use href="#plate-4-l" transform="translate(104 80.4) rotate(-118)"/>
+<use href="#plate-4-l" transform="translate(142 80) rotate(-60)"/>
+<use href="#plate-4-l" transform="translate(152 79.6) rotate(-122)"/>
+<use href="#plate-4-p" fill="#e5c56f" transform="translate(48 120.4)"/>
+<use href="#plate-4-p" fill="#e5c56f" transform="translate(124 84.4) scale(.9)"/>
+</g>
+<g class="f" fill="#4f6f3a">
+<path d="M130.6 66.4C126 63.4 124 58.4 125.6 53.4C129.8 56 131.8 61.2 130.6 66.4Z"/>
+<path d="M130.8 68C134 64.6 138.6 63.6 143 64.8C140.4 68.4 135.6 69.4 130.8 68Z"/>
+</g>
+<g fill="none" stroke="#24211c" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-width="2" style="stroke-width:calc(2px*var(--k,1))">
+<path class="d" data-order="1" pathLength="1" d="M6 158.4C54 156.6 112 156.4 176 158.6"/>
+<path class="d" data-order="1" pathLength="1" d="M168.6 24C168.4 70 168.2 114 168 160"/>
+<path class="d" data-order="2" pathLength="1" d="M-2 120.4C56 119.8 116 119.4 168.6 119"/>
+<path class="d" data-order="2" pathLength="1" d="M-2 84.4C56 83.8 116 83.4 168.6 83"/>
+</g>
+<g stroke-width="2.5" style="stroke-width:calc(2.5px*var(--k,1))">
+<path class="d" data-order="3" pathLength="1" d="M89 158C87.6 148 90 140 88.6 130C87.4 118 90 104 88.8 94C88.2 88 89 84 90.4 80"/>
+<path class="d" data-order="3" pathLength="1" d="M88.6 130.4C84.6 122 78 117.4 66 116.6C52 115.8 36 116.8 20 115.4C16 115 13 114 10.6 112.6"/>
+<path class="d" data-order="3" pathLength="1" d="M89 129.4C93.4 121.6 101 117 114 116.2C128 115.6 144 116.4 156 115.8C159.6 115.6 162.4 114.4 164 112.8"/>
+<path class="d" data-order="3" pathLength="1" d="M88.8 93.4C84.4 85.6 78 81.4 66 80.6C54 80 42 80.8 28 79.8C24.6 79.6 22 78.6 20 77.2"/>
+<path class="d" data-order="3" pathLength="1" d="M89.2 92.6C93.6 85.4 100.6 81 114 80.2C128 79.6 142 80.4 154 79.8C157 79.6 159.4 78.6 160.8 77.2"/>
+<path class="d" data-order="4" pathLength="1" d="M130.4 80.4C131 70 130 58 131 46"/>
+<path class="d" data-order="4" pathLength="1" d="M127.6 47.4 134.4 44.4"/>
+</g>
+<g stroke-width="2" style="stroke-width:calc(2px*var(--k,1))">
+<g transform="translate(48 120.4)"><path class="d" data-order="5" pathLength="1" d="M-0.8 1.4C-3 3.6 -3.6 6 -5.6 9C-7.8 13 -6 18.2 0 18.4C5.8 18.6 7.8 13.4 5.8 9.4C4.6 6.8 3.2 4.6 2.4 2.8"/><path class="d" data-order="5" pathLength="1" d="M0.4 1.6C0.6 -0.6 0.2 -2.6 -0.8 -4.2"/></g>
+<g transform="translate(124 84.4) scale(.9)"><path class="d" data-order="5" pathLength="1" d="M-0.8 1.4C-3 3.6 -3.6 6 -5.6 9C-7.8 13 -6 18.2 0 18.4C5.8 18.6 7.8 13.4 5.8 9.4C4.6 6.8 3.2 4.6 2.4 2.8"/><path class="d" data-order="5" pathLength="1" d="M0.4 1.6C0.6 -0.6 0.2 -2.6 -0.8 -4.2"/></g>
+</g>
+</g>
+<path class="d r" data-order="6" pathLength="1" fill="none" stroke="#c23a2c" stroke-width="2.4" stroke-linecap="round" d="M-2 46.4C56 45.8 116 45.4 168.8 45"/>
+</svg>

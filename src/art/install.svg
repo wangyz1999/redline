@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 78" aria-hidden="true">
+<defs>
+<filter id="install-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="17" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+<path id="install-s" d="M-5.6 0.6C-5.4 -2.6 -1.8 -4.4 1.8 -4C5 -3.6 6.8 -1.4 6.4 0.8C6 3.4 2.4 4.6 -1 4.2C-4 3.8 -5.8 2.6 -5.6 0.6Z"/>
+<path id="install-o" pathLength="1" d="M-5.4 -0.2C-4.6 -3 -1.2 -4.4 2 -3.8C4.6 -3.4 6.4 -1.6 6.4 0.6"/>
+</defs>
+<g fill="none" stroke="#24211c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:calc(2.2px*var(--k,1))">
+<path class="d" data-order="1" pathLength="1" d="M14 42.6C52 38.6 106 37.6 166 40.4"/>
+<path class="d" data-order="1" pathLength="1" d="M6 67.4C56 63.4 112 62.8 174 66.2"/>
+<path class="d" data-order="2" pathLength="1" d="M151.4 41C149.6 31 147.2 21 145 12.2C144.6 10.6 145.4 9.6 146.8 9.2C149.4 8.6 152 8 154.4 7.6C155.8 7.4 156.8 8.2 157 9.6C158.2 19 159.2 29.4 160.2 39.4"/>
+<path class="d" data-order="2" pathLength="1" d="M149 16.6C151 16.2 153 15.8 155 15.6"/>
+</g>
+<path class="d r" data-order="6" pathLength="1" fill="none" stroke="#c23a2c" stroke-width="2.4" stroke-linecap="round" d="M32 54.6C66 51.4 104 50.6 138 52.4"/>
+<g class="f" fill="#e5c56f" filter="url(#install-rough)" transform="translate(-3 3)">
+<use href="#install-s" transform="translate(58 52.4) rotate(-8)"/>
+<use href="#install-s" transform="translate(85 51.2) rotate(12)"/>
+<use href="#install-s" transform="translate(110 51.6) rotate(-18)"/>
+</g>
+<g fill="none" stroke="#24211c" stroke-width="2" stroke-linecap="round" style="stroke-width:calc(2px*var(--k,1))">
+<use class="d" data-order="3" href="#install-o" transform="translate(58 52.4) rotate(-8)"/>
+<use class="d" data-order="3" href="#install-o" transform="translate(85 51.2) rotate(12)"/>
+<use class="d" data-order="3" href="#install-o" transform="translate(110 51.6) rotate(-18)"/>
+</g>
+</svg>

@@ -1,0 +1,22 @@
+{
+  "name": "redline-site",
+  "private": true,
+  "type": "module",
+  "description": "The redline landing page (GitHub Pages). Lives on the orphan `site` branch.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "brand": "node brand/render.mjs",
+    "record": "node record/record.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/fraunces": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "playwright-core": "1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

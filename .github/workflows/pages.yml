@@ -1,0 +1,79 @@
+# Builds the landing page on every push to the `site` branch and publishes it to GitHub Pages.
+# The clips are recorded fresh from `main` (the real app), so the page always shows the current
+# interface; they are cached per main commit and recording script, so most pushes skip it.
+name: pages
+
+on:
+  push:
+    branches: [site]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: app
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+
+      - name: Build redline (main)
+        working-directory: app
+        run: npm ci && npm run build
+
+      - run: npm ci
+
+      - id: key
+        run: echo "app=$(git -C app rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - id: media
+        uses: actions/cache@v6
+        with:
+          path: public/media
+          key: media-${{ steps.key.outputs.app }}-${{ hashFiles('record/**') }}
+
+      - name: Record the clips
+        if: steps.media.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          npx playwright-core install --with-deps chromium
+          npm run record -- --app app
+
+      - name: Logo, icons and social image
+        run: |
+          npx playwright-core install --with-deps chromium
+          npm run brand
+
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+/app/
+public/media/
+public/og.png
+public/icons/
+*.log
+.DS_Store
+public/media-dev/

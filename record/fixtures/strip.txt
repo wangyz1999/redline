@@ -1,0 +1,13 @@
+> suggest edits to lichen.md, following redline rules
+  $ redline rules
+  $ redline context lichen.md --as claude
+  edit lichen.md  {~~I want to begin by saying that on~>On~~}
+  edit lichen.md  {~~very slowly since time immemorial~>a millimeter a year, for longer than I have been alive~~}{>>…<<}
+  edit lichen.md  {~~is a kind of plant, but it is actually two things at once~>is not a plant but a partnership~~}{>>…<<}
+  edit lichen.md  Neither {--of them --}could
+  edit lichen.md  {~~on its own~>alone~~}
+  edit lichen.md  {~~for nothing except~>nothing but~~}
+  edit lichen.md  without looking{-- at it--}
+  edit lichen.md  hurry{--, and it is not waiting for anything--}{>>…<<}
+  edit lichen.md  beside it{-- for a while--}
+  9 suggestions, 3 with notes. One is a question: cut "not waiting" for pace?

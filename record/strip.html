@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>strip</title>
+<style>
+  @font-face { font-family: "RecMono"; src: url(/__rec/mono.woff2) format("woff2"); font-weight: 100 800; }
+  html, body { margin: 0; height: 100%; background: #24211c; overflow: hidden; }
+  /* the terminal under the app: JetBrains Mono 13/20, paper on ink, the last five lines */
+  #view { position: absolute; left: 0; right: 0; top: 6px; height: 100px; overflow: hidden; }
+  #term { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 24px; font: 400 13px/20px "RecMono", ui-monospace, monospace;
+    color: #d9d2c4; white-space: pre; font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+  #term div { height: 20px; }
+  #term .you { color: #f5f0e6; }
+  #term .caret { display: inline-block; width: 7.8px; height: 15px; margin-bottom: -3px; background: #f5f0e6; }
+</style>
+</head>
+<body>
+<div id="view"><div id="term"></div></div>
+<script>
+  const term = document.getElementById("term");
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // s = { lines: [{ text, you }], caret: bool, shift: px the block sits lower (a line scrolling in), fresh: opacity of the newest line }
+  window.render = (s) => {
+    const shown = s.lines.slice(-6);
+    term.style.transform = `translateY(${s.shift || 0}px)`;
+    term.innerHTML = shown
+      .map((l, i) => {
+        const last = i === shown.length - 1;
+        const caret = last && s.caret ? '<span class="caret"></span>' : "";
+        const o = last && s.fresh != null ? ` style="opacity:${s.fresh}"` : "";
+        return `<div class="${l.you ? "you" : ""}"${o}>${esc(l.text)}${caret}</div>`;
+      })
+      .join("");
+  };
+  window.render({ lines: [{ text: "> ", you: true }], caret: true });
+</script>
+</body>
+</html>

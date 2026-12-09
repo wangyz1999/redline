@@ -1,0 +1,32 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage[round]{natbib}
+% redline: limit=100 unit=words sections=h1
+
+\title{Dating Field Walls by Their Lichens}
+\author{Wren Ashdown \and Tomas Pell}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+{>>@wren: Over by 16. Cut, but keep every number.<<}{>>@claude: Five cuts, all wording; every number stays. 95 words with all five.<<}
+Lichens grow slowly and {~~at fairly steady rates, and for this reason~>steadily, so~~}{>>@claude: -6 words<<} they have long been used {--by researchers in many fields --}as a way of estimating how long a stone surface has been exposed. {~~In this paper we~>We~~} present a new calibration for the map lichen \emph{Rhizocarpon geographicum}, {~~which we obtained by measuring~>from~~} the largest thallus on each of 212 dated headstones in 14 upland churchyards. We find that the diameter of the largest thallus increases linearly with the age of the stone, at {--a rate of --}0.47\,mm per year, and that the rate does not differ significantly between churchyards. We then use it to date three field walls for which no records survive.
+\end{abstract}
+
+\section{Introduction}
+
+A lichen on a stone is a slow clock. Lichenometry reads it by the size of the largest thallus, given a growth curve calibrated on surfaces of known age \citep{hale2019}. Headstones suit the purpose: each carries its date. \citet{orme2021} found that growth on headstones stayed {--very --}steady over two decades of resurvey, which is {--exactly --}what a clock requires. We extend their calibration to upland churchyards (Section~\ref{sec:method}) and fit the simplest curve the data allow, Eq.~\eqref{eq:growth}.
+
+\section{Method}\label{sec:method}
+
+In each churchyard we measured the largest thallus on every legible headstone and fitted
+\begin{equation}
+  d(t) = r\,(t - t_0), \label{eq:growth}
+\end{equation}
+where $d$ is its diameter, $t$ the age of the stone, $r$ the rate of growth, and $t_0$ the years before the first lichen arrived.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

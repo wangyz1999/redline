@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>redline art: preview</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource-variable/newsreader/index.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource-variable/newsreader/opsz-italic.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource-variable/jetbrains-mono/index.css">
+<style>
+  html { background: #f5f0e6; color: #24211c; }
+  body { margin: 0; padding: 32px 40px 80px; font: 15px/1.45 "Newsreader Variable", Georgia, serif; }
+  h1 { font-weight: 400; font-size: 22px; margin: 0 0 4px; }
+  h2 { font-weight: 400; font-size: 17px; margin: 48px 0 16px; border-top: 1px solid #d9d1c2; padding-top: 14px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin: 12px 0 0; }
+  button { font: inherit; background: #fbfaf7; border: 1.25px solid #24211c; border-bottom-width: 3px; border-radius: 4px; padding: 3px 12px; cursor: pointer; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  .row { display: flex; flex-wrap: wrap; gap: 36px 44px; align-items: flex-end; }
+  figure { margin: 0; }
+  figcaption { font: 12px/1.4 "JetBrains Mono Variable", monospace; color: #6f685d; margin-top: 8px; }
+  .art { display: block; height: auto; }
+  .phone { width: 390px; background: #f5f0e6; outline: 1px solid #d9d1c2; padding: 0 0 24px; overflow: hidden; }
+  .phone .slot { display: flex; justify-content: flex-end; padding: 16px 16px 0; }
+  .phone .plate { margin: 12px 0 0; height: 48px; background: #fbfaf7; border-top: 1px solid #e6dfd2; border-bottom: 1px solid #e6dfd2; }
+  .phone .t { padding: 16px 16px 0; font-size: 18px; }
+  .ghost { outline: 1px dashed #c9c0ae; }
+
+  /* The draw-on hook, as the page should implement it (see README.md). */
+  .art .d { stroke-dasharray: 1 1; }
+  .art.pre .d { stroke-dashoffset: 1; }
+  .art.pre .f { opacity: 0; }
+  .art.play .d {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 1200ms cubic-bezier(.65, 0, .35, 1) calc((var(--o, 1) - 1) * 70ms);
+  }
+  .art.play .f { opacity: 1; transition: opacity 400ms ease-out 300ms; }
+  @media (prefers-reduced-motion: reduce) { .art .d { stroke-dasharray: none; } }
+</style>
+</head>
+<body>
+<h1>redline art</h1>
+<div class="bar">
+  <button id="replay" type="button">Replay draw-on</button>
+  <label><input id="k" type="checkbox" checked> constant line weight (--k)</label>
+  <label><input id="ghost" type="checkbox"> show boxes</label>
+</div>
+
+<h2>1280 and wider</h2>
+<div class="row" id="desk"></div>
+
+<h2>720–1279</h2>
+<div class="row" id="mid"></div>
+
+<h2>Under 720 (a 390 px screen)</h2>
+<div class="row" id="mob" style="align-items:flex-start"></div>
+
+<script type="module">
+const pieces = [
+  ["hero", 660, 416, 390],
+  ["plate-1", 180, 140, 120],
+  ["plate-2", 180, 140, 120],
+  ["plate-3", 180, 140, 120],
+  ["plate-4", 180, 140, 120],
+  ["plate-5", 180, 140, 120],
+  ["install", 180, 140, 120],
+  ["closing", 180, 140, 120],
+];
+const src = {};
+await Promise.all(pieces.map(async ([n]) => {
+  const r = await fetch(`${n}.svg`);
+  src[n] = await r.text();
+}));
+
+function art(name, width) {
+  const box = document.createElement("div");
+  box.innerHTML = src[name];
+  const svg = box.firstElementChild;
+  svg.classList.add("art");
+  svg.style.width = width + "px";
+  for (const el of svg.querySelectorAll("[data-order]")) el.style.setProperty("--o", el.dataset.order);
+  return svg;
+}
+function figure(name, width, where) {
+  const f = document.createElement("figure");
+  const svg = art(name, width);
+  f.append(svg);
+  const vb = svg.viewBox.baseVal;
+  const cap = document.createElement("figcaption");
+  cap.textContent = `${name} · ${width}px · viewBox ${vb.width}×${vb.height} · ${(src[name].length / 1024).toFixed(1)} KB`;
+  f.append(cap);
+  document.getElementById(where).append(f);
+}
+for (const [n, d, m] of pieces) { figure(n, d, "desk"); figure(n, m, "mid"); }
+
+// Mobile: one column, art right-aligned under a stand-in plate; the hero full-bleed.
+const mob = document.getElementById("mob");
+const phoneHero = document.createElement("div");
+phoneHero.className = "phone";
+phoneHero.innerHTML = `<div class="t">Your agent suggests. You decide.</div>`;
+const h = art("hero", 390); h.style.marginTop = "12px"; phoneHero.append(h);
+mob.append(phoneHero);
+const phone = document.createElement("div");
+phone.className = "phone";
+for (const [n, , , s] of pieces.slice(1)) {
+  const plate = document.createElement("div"); plate.className = "plate"; phone.append(plate);
+  const slot = document.createElement("div"); slot.className = "slot"; slot.append(art(n, s)); phone.append(slot);
+}
+mob.append(phone);
+
+// Constant line weight: strokes are authored for the 1280+ width; --k scales them back up when the piece is drawn smaller.
+function weights() {
+  const on = document.getElementById("k").checked;
+  for (const svg of document.querySelectorAll("svg.art")) {
+    const k = svg.viewBox.baseVal.width / svg.getBoundingClientRect().width;
+    svg.style.setProperty("--k", on ? Math.min(Math.max(k, 1), 1.4).toFixed(3) : 1);
+  }
+}
+weights();
+document.getElementById("k").onchange = weights;
+document.getElementById("ghost").onchange = (e) => {
+  for (const svg of document.querySelectorAll("svg.art")) svg.classList.toggle("ghost", e.target.checked);
+};
+
+function play() {
+  const all = document.querySelectorAll("svg.art");
+  for (const svg of all) { svg.classList.remove("play"); svg.classList.add("pre"); }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const svg of all) { svg.classList.remove("pre"); svg.classList.add("play"); }
+  }));
+}
+document.getElementById("replay").onclick = play;
+</script>
+</body>
+</html>
