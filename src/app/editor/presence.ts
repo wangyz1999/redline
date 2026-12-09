@@ -4,7 +4,7 @@
  * controller sets from what the server sends; they follow local edits until the next update.
  */
 import { StateEffect, StateField, type Range } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
 export interface Peer {
   id: string;
@@ -14,54 +14,131 @@ export interface Peer {
   to: number;
 }
 
-export const setPeers = StateEffect.define<Peer[]>();
+/** How long a collaborator's name stays beside their caret after they type or move it. */
+export const NAME_MS = 2000;
+
+/** Where the others are now; `at` is when it arrived (names show for a while after a move). */
+export const setPeers = StateEffect.define<{ peers: Peer[]; at: number }>();
+/** Someone's edit arrived: they are typing, so their name shows. */
+export const peerWrote = StateEffect.define<{ name: string; at: number }>();
+/** Time passed: names whose moment is over fade back to showing on hover. */
+const tickPeers = StateEffect.define<number>();
 
 class Caret extends WidgetType {
   constructor(
     readonly name: string,
     readonly color: string,
+    /** Moved a moment ago: the name shows. */
+    readonly active: boolean,
   ) {
     super();
   }
   eq(o: Caret) {
-    return o.name === this.name && o.color === this.color;
+    return o.name === this.name && o.color === this.color && o.active === this.active;
   }
   toDOM() {
     const el = document.createElement("span");
-    el.className = "cm-peer-caret";
-    el.style.setProperty("--peer", this.color);
-    el.setAttribute("data-tip", this.name);
     el.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.className = "cm-peer-name";
-    label.textContent = this.name;
     el.append(label);
+    this.updateDOM(el);
     return el;
+  }
+  // the same element, so the name fades out instead of vanishing
+  updateDOM(el: HTMLElement) {
+    el.className = this.active ? "cm-peer-caret is-active" : "cm-peer-caret";
+    el.style.setProperty("--peer", this.color);
+    el.setAttribute("data-tip", this.name);
+    el.firstChild!.textContent = this.name;
+    return true;
   }
   ignoreEvent() {
     return true;
   }
 }
 
-function peerDecorations(peers: Peer[], length: number): DecorationSet {
+interface ShownPeer extends Peer {
+  /** When it last moved by itself (not because text before it changed). */
+  movedAt: number;
+}
+
+export interface PeersState {
+  peers: ShownPeer[];
+  /** The time the decorations were drawn for. */
+  now: number;
+  deco: DecorationSet;
+}
+
+export const peerActive = (p: ShownPeer, now: number) => now - p.movedAt < NAME_MS;
+
+function peerDecorations(peers: ShownPeer[], now: number, length: number): DecorationSet {
   const out: Range<Decoration>[] = [];
   for (const p of peers) {
     const from = Math.min(p.from, length);
     const to = Math.min(Math.max(p.to, from), length);
     if (to > from) out.push(Decoration.mark({ class: "cm-peer-sel", attributes: { style: `--peer: ${p.color}` } }).range(from, to));
-    out.push(Decoration.widget({ widget: new Caret(p.name, p.color), side: 1 }).range(to));
+    out.push(Decoration.widget({ widget: new Caret(p.name, p.color, peerActive(p, now)), side: 1 }).range(to));
   }
   return Decoration.set(out, true);
 }
 
-export const peersField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(set, tr) {
-    for (const e of tr.effects) if (e.is(setPeers)) return peerDecorations(e.value, tr.state.doc.length);
-    return tr.docChanged ? set.map(tr.changes) : set;
+export const peersField = StateField.define<PeersState>({
+  create: () => ({ peers: [], now: 0, deco: Decoration.none }),
+  update(value, tr) {
+    let { peers, now } = value;
+    // follow edits here the way each page's own selection does, so only a real move counts
+    if (tr.docChanged && peers.length) peers = peers.map((p) => ({ ...p, from: tr.changes.mapPos(p.from, -1), to: tr.changes.mapPos(p.to, -1) }));
+    let redraw = false;
+    for (const e of tr.effects) {
+      if (e.is(setPeers)) {
+        now = e.value.at;
+        const before = new Map(peers.map((p) => [p.id, p]));
+        peers = e.value.peers.map((p) => {
+          const b = before.get(p.id);
+          return { ...p, movedAt: !b || b.from !== p.from || b.to !== p.to ? now : b.movedAt };
+        });
+        redraw = true;
+      } else if (e.is(peerWrote)) {
+        const { name, at } = e.value;
+        if (!peers.some((p) => p.name.toLowerCase() === name.toLowerCase())) continue;
+        now = at;
+        peers = peers.map((p) => (p.name.toLowerCase() === name.toLowerCase() ? { ...p, movedAt: at } : p));
+        redraw = true;
+      } else if (e.is(tickPeers)) {
+        now = e.value;
+        redraw = true;
+      }
+    }
+    if (redraw) return { peers, now, deco: peerDecorations(peers, now, tr.state.doc.length) };
+    return tr.docChanged ? { peers, now, deco: value.deco.map(tr.changes) } : value;
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
 });
+
+/** Fades each name once its moment is over. */
+const peerFade = ViewPlugin.fromClass(
+  class {
+    timer: ReturnType<typeof setTimeout> | null = null;
+    constructor(readonly view: EditorView) {
+      this.schedule();
+    }
+    update(u: ViewUpdate) {
+      if (u.state.field(peersField) !== u.startState.field(peersField)) this.schedule();
+    }
+    schedule() {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
+      const { peers, now } = this.view.state.field(peersField);
+      const ends = peers.filter((p) => peerActive(p, now)).map((p) => p.movedAt + NAME_MS);
+      if (!ends.length) return;
+      this.timer = setTimeout(() => this.view.dispatch({ effects: tickPeers.of(Math.max(Date.now(), Math.min(...ends))) }), Math.max(0, Math.min(...ends) - Date.now()));
+    }
+    destroy() {
+      if (this.timer) clearTimeout(this.timer);
+    }
+  },
+);
 
 // ---------------------------------------------------------------- who wrote it
 
@@ -101,4 +178,4 @@ export const authoredField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-export const presenceExtensions = [peersField, authoredField];
+export const presenceExtensions = [peersField, peerFade, authoredField];

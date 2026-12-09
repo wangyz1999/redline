@@ -2443,6 +2443,7 @@ button.rl-peek-chip:hover {
   position: absolute;
   bottom: 100%;
   left: -2px;
+  text-indent: 0; /* not a list line's hanging indent, which pushed the name out of its box */
   padding: 0 4px;
   border-radius: 3px 3px 3px 0;
   background: var(--peer);
@@ -2450,9 +2451,11 @@ button.rl-peek-chip:hover {
   font: 600 10px/14px var(--ui-font, system-ui, sans-serif);
   white-space: nowrap;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.4s;
   pointer-events: none;
 }
+/* the name shows while they type or move, then on hover */
+.cm-peer-caret.is-active .cm-peer-name,
 .cm-peer-caret:hover .cm-peer-name {
   opacity: 1;
 }

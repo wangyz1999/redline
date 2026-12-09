@@ -50,7 +50,7 @@ import {
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
 import { clientId, collabApi, colorsKey, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
-import { setAuthored, setPeers } from "../editor/presence.ts";
+import { peerWrote, setAuthored, setPeers } from "../editor/presence.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
   insertBlock,
@@ -938,7 +938,7 @@ export class Controller implements EditorHost {
         const peers = list
           .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
           .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to! }));
-        const effects = setPeers.of(peers);
+        const effects = setPeers.of({ peers, at: Date.now() });
         this.docView.dispatch({ effects });
         this.srcView.dispatch({ effects });
       } catch {
@@ -1007,6 +1007,11 @@ export class Controller implements EditorHost {
     // a participant's save names them; only a write nobody can name is an outside edit
     const by = doc.by ?? null;
     this.pulse(summary.fresh);
+    if (by) {
+      const wrote = peerWrote.of({ name: by, at: Date.now() });
+      this.docView.dispatch({ effects: wrote });
+      this.srcView.dispatch({ effects: wrote });
+    }
     this.emit("remote", { summary, prev, next: doc.text, by });
     if (by === null && originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
     forgetImages();
