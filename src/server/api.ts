@@ -7,7 +7,7 @@
  *   DELETE /api/recent?path=                    forget one recent file
  *   POST   /api/open            {path}          Doc; adds it to recent files
  *   GET    /api/doc?path=                       Doc
- *   PUT    /api/doc?path=       {text, baseVersion, reason, by, client, agent}
+ *   PUT    /api/doc?path=       {text, baseVersion, reason, by, client, agent, caret: {from, to}}
  *                                              { version } | { version, text, merged } when
  *                                              changes since baseVersion were merged in |
  *                                              409 { error: "conflict", doc } | 403 (the role)
@@ -692,6 +692,11 @@ export function createApi(options: ApiOptions = {}) {
             agent: body.agent === true || guest?.invite.kind === "agent",
           });
           if (body.agent === true || guest?.invite.kind === "agent") presence.agent(file, name, actor?.role ?? "edit", !guest, typeof body.section === "string" ? body.section.slice(0, 120) : undefined);
+          // the caret the page saved with, counted in the text it sent (not in a merge of it)
+          const caret = body.caret as { from?: unknown; to?: unknown } | undefined;
+          const pos = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= body.text.length;
+          if (!r.merged && caret && pos(caret.from) && pos(caret.to) && typeof body.client === "string")
+            presence.move(file, body.client, { from: caret.from as number, to: caret.to as number, version: r.version }, (p) => (guest ? !p.host && p.name === guest.invite.name : p.host));
           return send(res, 200, r.merged ? { version: r.version, text: r.text, merged: true } : { version: r.version });
         } catch (err) {
           if (err instanceof Conflict) return send(res, 409, { error: "conflict", doc: err.doc });

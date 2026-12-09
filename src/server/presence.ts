@@ -51,6 +51,20 @@ export class PresenceBoard {
     setTimeout(() => this.changed(file), AGENT_TTL + 500);
   }
 
+  /**
+   * A page saved with its caret, counted in the version the save made: everyone gets the
+   * text and the caret together, so the writer's caret keeps up with their words. Only for
+   * the page `owns` accepts (a person moves only their own caret).
+   */
+  move(file: string, id: string, at: { from: number; to: number; version: string }, owns: (p: Presence) => boolean) {
+    const m = this.byFile.get(file);
+    const p = m?.get(id);
+    if (!m || !p || !owns(p)) return;
+    m.set(id, { ...p, ...at, at: Date.now() });
+    this.dirty.delete(file);
+    this.send(file, this.list(file));
+  }
+
   remove(file: string, id: string) {
     if (this.byFile.get(file)?.delete(id)) this.changed(file);
   }

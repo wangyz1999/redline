@@ -52,7 +52,7 @@ import {
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
 import { clientId, collabApi, colorsKey, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
-import { peerWrote, setAuthored, setPeers } from "../editor/presence.ts";
+import { peerWrote, placePeers, setAuthored, setPeers } from "../editor/presence.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
   insertBlock,
@@ -172,6 +172,10 @@ export class Controller implements EditorHost {
 
   private savedText = "";
   private version: string | null = null;
+  /** Recent saved versions' text: the others' carets are counted in one of them. */
+  private versions = new Map<string, string>();
+  /** The others' last reports (shared documents). */
+  private reports: Presence[] = [];
   private es: EventSource | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pendingReason: SaveReason | null = null;
@@ -268,6 +272,24 @@ export class Controller implements EditorHost {
       const heads = this.texHeadingsOrOutline(sel.from);
       return { from, to, section: heads, active: this.snap.active !== null ? String(this.snap.active) : null, name: this.author(), version: this.version ?? "" };
     });
+  }
+
+  /** A version is saved (or read): remember its text, and place the others' carets again once it shows. */
+  private saved(version: string, text: string) {
+    this.version = version;
+    this.savedText = text;
+    this.versions.delete(version);
+    this.versions.set(version, text);
+    if (this.versions.size > 24) this.versions.delete(this.versions.keys().next().value!);
+    if (this.reports.length) queueMicrotask(() => this.showPeers());
+  }
+
+  /** The others' carets, each carried from the version it was counted in to the text shown. */
+  private showPeers() {
+    const reports = this.reports.map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to!, version: p.version }));
+    const effects = setPeers.of({ peers: placePeers(reports, (v) => this.versions.get(v), this.savedText, this.text), at: Date.now() });
+    this.docView.dispatch({ effects });
+    this.srcView.dispatch({ effects });
   }
 
   /** The title of the section around `pos`. */
@@ -911,8 +933,9 @@ export class Controller implements EditorHost {
   }
 
   private load(doc: Doc) {
-    this.savedText = doc.text;
-    this.version = doc.version;
+    this.versions.clear();
+    this.reports = [];
+    this.saved(doc.version, doc.text);
     this.resetViews(doc.text);
     this.set({
       path: doc.path,
@@ -940,15 +963,8 @@ export class Controller implements EditorHost {
         const colors = colorsKey();
         setPresence(list);
         if (colorsKey() !== colors) this.recolor();
-        // positions are counted in a saved version: carry them over what is typed here and not saved yet
-        const mine = this.text === this.savedText ? [] : diffEdits(this.savedText, this.text);
-        const peers = list
-          .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
-          // a position counted in another version of the text (an edit crossed it) waits for the next report
-          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: mapPos(p.from!, mine), to: mapPos(p.to!, mine), stale: !!p.version && !!this.version && p.version !== this.version }));
-        const effects = setPeers.of({ peers, at: Date.now() });
-        this.docView.dispatch({ effects });
-        this.srcView.dispatch({ effects });
+        this.reports = list.filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number");
+        this.showPeers();
       } catch {
         // ignored: the next one carries the whole list
       }
@@ -983,8 +999,7 @@ export class Controller implements EditorHost {
     }
     const local = this.text;
     if (doc.text === local) {
-      this.version = doc.version;
-      this.savedText = doc.text;
+      this.saved(doc.version, doc.text);
       this.set({ dirty: false, status: "live" });
       return;
     }
@@ -1005,8 +1020,7 @@ export class Controller implements EditorHost {
       }
       shown = merged;
     }
-    this.savedText = doc.text;
-    this.version = doc.version;
+    this.saved(doc.version, doc.text);
     this.applyRemote(shown);
     this.refreshAuthors();
     if (shown !== doc.text) this.requestSave("edit");
@@ -1088,10 +1102,10 @@ export class Controller implements EditorHost {
     this.inflight = true;
     this.set({ status: "saving" });
     try {
-      const r = await api.save(path, text, this.version, reason, { by: this.author(), client: clientId });
+      const { from, to } = (this.srcView.hasFocus ? this.srcView : this.docView).state.selection.main;
+      const r = await api.save(path, text, this.version, reason, { by: this.author(), client: clientId, caret: isShared() ? { from, to } : undefined });
       if (path !== this.snap.path) return;
-      this.version = r.version;
-      this.savedText = r.merged && r.text !== undefined ? r.text : text;
+      this.saved(r.version, r.merged && r.text !== undefined ? r.text : text);
       if (r.merged && r.text !== undefined) {
         // the server merged in changes made meanwhile: show them, keeping what was typed since
         const now = this.text;
@@ -1147,8 +1161,7 @@ export class Controller implements EditorHost {
   keepMine() {
     const c = this.snap.conflict;
     if (!c) return;
-    this.version = c.version;
-    this.savedText = c.text;
+    this.saved(c.version, c.text);
     this.set({ conflict: null, status: "saving" });
     this.pendingReason = "edit";
     void this.flush();
@@ -1160,8 +1173,7 @@ export class Controller implements EditorHost {
     if (!c) return;
     if (this.timer) clearTimeout(this.timer);
     this.pendingReason = null;
-    this.savedText = c.text;
-    this.version = c.version;
+    this.saved(c.version, c.text);
     this.applyRemote(c.text);
     this.set({ conflict: null, status: "live", dirty: false });
   }

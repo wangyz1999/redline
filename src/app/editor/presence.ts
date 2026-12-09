@@ -5,6 +5,7 @@
  */
 import { StateEffect, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { diffEdits, mapPos, type TextEdit } from "../../core/index.ts";
 
 export interface Peer {
   id: string;
@@ -12,8 +13,35 @@ export interface Peer {
   color: string;
   from: number;
   to: number;
-  /** Reported against an older version of the text: keep the caret where edits since moved it. */
+  /** Counted in a version not seen here yet: keep the caret where edits since moved it. */
   stale?: boolean;
+}
+
+/** Where a collaborator's page says their cursor is: counted in the text of the saved version it had. */
+export interface PeerReport {
+  id: string;
+  name: string;
+  color: string;
+  from: number;
+  to: number;
+  version?: string;
+}
+
+/**
+ * Places reports in the text shown here. Each is counted in a saved version; the edits since
+ * (the writer's own next words, someone's accept, what is typed here and not saved yet) carry
+ * it along, so a caret keeps up with its writer instead of waiting for the next report. A
+ * version whose text has not arrived here yet keeps the caret where it is.
+ */
+export function placePeers(reports: readonly PeerReport[], textOf: (version: string) => string | undefined, saved: string, shown: string): Peer[] {
+  const diffs = new Map<string, TextEdit[]>();
+  return reports.map(({ version, ...r }) => {
+    const base = version ? textOf(version) : saved;
+    if (base === undefined) return { ...r, stale: true };
+    let edits = diffs.get(version ?? "");
+    if (!edits) diffs.set(version ?? "", (edits = base === shown ? [] : diffEdits(base, shown)));
+    return { ...r, from: mapPos(r.from, edits), to: mapPos(r.to, edits) };
+  });
 }
 
 /** How long a collaborator's name stays beside their caret after they type or move it. */

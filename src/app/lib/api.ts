@@ -120,9 +120,10 @@ export const api = {
   open: (path: string) => call<Doc>("/api/open", json("POST", { path })),
   doc: (path: string) => call<Doc>(`/api/doc?path=${q(path)}`),
   /** Save; `merged` (with the text) when changes made meanwhile were merged in. */
-  save: (path: string, text: string, baseVersion: string | null, reason: SaveReason, o: { by: string; client: string; keepalive?: boolean }) =>
+  /** `caret`: where this page's cursor is in `text`, for the others in a shared document. */
+  save: (path: string, text: string, baseVersion: string | null, reason: SaveReason, o: { by: string; client: string; keepalive?: boolean; caret?: { from: number; to: number } }) =>
     call<{ version: string; text?: string; merged?: boolean }>(`/api/doc?path=${q(path)}`, {
-      ...json("PUT", { text, baseVersion, reason, by: o.by, client: o.client }),
+      ...json("PUT", { text, baseVersion, reason, by: o.by, client: o.client, caret: o.caret }),
       keepalive: !!o.keepalive,
     }),
   history: (path: string) => call<{ entries: HistoryEntry[] }>(`/api/history?path=${q(path)}`).then((r) => r.entries),

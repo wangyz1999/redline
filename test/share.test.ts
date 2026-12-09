@@ -293,6 +293,26 @@ describe("personal views", () => {
   });
 });
 
+describe("where people are", () => {
+  it("moves a page's caret with its save, and only the saver's own page", async () => {
+    const bob = as(tokens.bob);
+    const where = async (id: string) => ((await bob("GET", `/api/collab?path=${encodeURIComponent(doc)}`)).body.presence as any[]).find((p) => p.id === id);
+    let d = await read(bob);
+    expect((await bob("POST", "/api/presence", { path: doc, client: "bob-page-1", from: 0, to: 0, version: d.version })).status).toBe(200);
+    expect((await host("POST", "/api/presence", { path: doc, client: "hana-page-1", from: 0, to: 0, version: d.version })).status).toBe(200);
+    const text = d.text.replace("Speeds", "{==Speeds==}{>>@bob: Measured how?<<}");
+    const at = text.indexOf("how?") + 4;
+    const r = await bob("PUT", "/api/doc", { text, baseVersion: d.version, client: "bob-page-1", caret: { from: at, to: at } });
+    expect(r.status).toBe(200);
+    expect(await where("bob-page-1")).toMatchObject({ from: at, to: at, version: r.body.version });
+    // a guest cannot move someone else's caret
+    d = await read(bob);
+    const again = await bob("PUT", "/api/doc", { text: d.text.replace("Measured how?", "Measured how, and where?"), baseVersion: d.version, client: "hana-page-1", caret: { from: 3, to: 3 } });
+    expect(again.status).toBe(200);
+    expect(await where("hana-page-1")).toMatchObject({ from: 0, to: 0 });
+  });
+});
+
 describe("invitations that stopped working", () => {
   it("refuses expired and revoked tokens, and closes the port when sharing stops", async () => {
     const short = await invite("frank", "view", { expires: "0m" });
