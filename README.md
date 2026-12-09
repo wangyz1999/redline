@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://wangyz1999.github.io/redline/"><img src="https://wangyz1999.github.io/redline/media/readme.gif" width="860"
+  <a href="https://wangyz1999.github.io/redline/"><img src=".github/assets/readme.gif" width="860"
      alt="An agent is asked to suggest edits to a short essay on lichen. As it edits the file, the suggestions appear in redline: deletions struck in red, insertions in green, notes beside them."></a>
 </p>
 
