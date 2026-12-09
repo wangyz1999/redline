@@ -16,6 +16,28 @@
     return p;
   };
 
+  // ---- server-sent events received (a command's effect reaches the page this way)
+  rec.sse = 0;
+  const RealES = window.EventSource;
+  if (RealES) {
+    window.EventSource = class extends RealES {
+      constructor(...args) {
+        super(...args);
+        this.__counted = new Set();
+      }
+      addEventListener(type, fn, opts) {
+        if (!this.__counted.has(type)) {
+          this.__counted.add(type);
+          super.addEventListener(type, () => rec.sse++);
+        }
+        return super.addEventListener(type, fn, opts);
+      }
+      set onmessage(fn) {
+        this.addEventListener("message", fn);
+      }
+    };
+  }
+
   // ---- animations: paused, and set to (now - birth) every frame
   const born = new WeakMap();
   rec.seek = (now) => {

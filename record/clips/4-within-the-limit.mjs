@@ -50,16 +50,26 @@ export default {
     await stage.until(6600 - 17);
     await stage.agentWrite(file, wallsAt(5, { reply: true }), () => [...document.querySelectorAll(".rl-toast")].some((t) => /repl/.test(t.textContent)));
 
-    // 8.6: over the Abstract row, then its copy button ("Copied" is up for 2 s, gone before the end still)
+    // 6.85: Wren has read the agent's toast and closes it (it stays 7 s, past the end, and the
+    // copy's own toast would stack under it)
+    const DISMISS = '.rl-toast button[aria-label="Dismiss"]';
+    const x = await stage.box(DISMISS);
+    const xat = [x.x + x.width / 2, x.y + x.height / 2];
+    await stage.until(6850);
+    await stage.moveTo(...xat, { duration: 450 });
+    await stage.expectAt(xat, DISMISS);
+    await stage.click({ dwell: 150 });
+    await stage.framesUntil(() => !document.querySelector(".rl-toast"), 20);
+
+    // 8.0: over the Abstract row, then its copy button ("Copied" is up for 2 s, gone before the end still)
     const abs = await stage.box(row(95));
-    await stage.until(7000);
-    await stage.moveTo(abs.x + abs.width * 0.45, abs.y + abs.height / 2 + 1);
-    await stage.hold(260);
+    await stage.moveTo(abs.x + abs.width * 0.45, abs.y + abs.height / 2 + 1, { duration: 420 });
+    await stage.hold(200);
     const copy = await stage.box('[aria-label="Copy Abstract"]');
     const at = [copy.x + copy.width / 2, copy.y + copy.height / 2];
-    await stage.moveTo(...at, { duration: 340 });
+    await stage.moveTo(...at, { duration: 300 });
     await stage.expectAt(at, '[aria-label="Copy Abstract"]');
-    await stage.click({ dwell: 200 });
+    await stage.click({ dwell: 150 });
     await stage.framesUntil(() => [...document.querySelectorAll(".rl-toast")].some((t) => t.textContent.includes("Copied")), 20);
     if (stage.t > 8800) throw new Error(`plate 4 runs late: copied at ${stage.t} ms, its toast would vanish in the end still`);
     await stage.until(this.duration - this.endStill - 1000);

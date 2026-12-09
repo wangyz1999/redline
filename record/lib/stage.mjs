@@ -21,9 +21,24 @@ export async function launch() {
   return chromium.launch({ args: ["--hide-scrollbars", "--disable-gpu-vsync", "--disable-frame-rate-limit"] });
 }
 
+/**
+ * Stop a page's faked clock. It runs in real time until paused: on a busy machine the target
+ * can slip into the past between reading it and pausing, so read it again with a wider margin.
+ */
+export async function pauseClock(page) {
+  for (let margin = 500; ; margin *= 2) {
+    const now = await page.evaluate(() => Date.now());
+    try {
+      return await page.clock.pauseAt(now + margin);
+    } catch (e) {
+      if (margin > 8000 || !/to the past/.test(String(e))) throw e;
+    }
+  }
+}
+
 export class Stage {
   /** Open the app at `url` in a fresh context: faked clock, overlay, `w`×`h` at DPR 2. */
-  static async open(browser, { url, width = 1200, height = 750, dir, seed = 1, ready, readyArg }) {
+  static async open(browser, { url, width = 1200, height = 750, dir, seed = 1, ready, readyArg, init }) {
     const ctx = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: 2,
@@ -35,6 +50,7 @@ export class Stage {
     });
     await ctx.route("**/__rec/mono.woff2", (r) => r.fulfill({ path: MONO, contentType: "font/woff2" }));
     const page = await ctx.newPage();
+    if (init) await page.addInitScript(init);
     await page.addInitScript({ path: INJECT });
     const t0 = Math.floor(Date.now() / 60000) * 60000;
     await page.clock.install({ time: t0 });
@@ -42,17 +58,7 @@ export class Stage {
     await page.waitForFunction(() => document.readyState === "complete");
     await page.evaluate(() => document.fonts.ready.then(() => window.__rec.fontReady()));
     // from here on nothing moves unless the harness says so
-    // (the clock runs in real time until it is paused: on a busy machine the target can slip
-    // into the past between reading it and pausing, so read it again with a wider margin)
-    for (let margin = 500; ; margin *= 2) {
-      const now = await page.evaluate(() => Date.now());
-      try {
-        await page.clock.pauseAt(now + margin);
-        break;
-      } catch (e) {
-        if (margin > 8000 || !/to the past/.test(String(e))) throw e;
-      }
-    }
+    await pauseClock(page);
     const s = new Stage(page, { dir, seed, width, height });
     s.cdp = await shooter(page, width, height);
     // let the app boot on the faked clock (real time for the network), then wait for it
@@ -87,6 +93,8 @@ export class Stage {
     this.keysFadeAt = Infinity;
     this.side = []; // other renderers stepped with each frame (the terminal strip)
     this.writes = [];
+    this.cues = []; // { ms, fn }: things from outside the page, run between frames (see at())
+    this.followers = []; // other pages whose clocks follow the recording ({ step(ms) }, lib/guest.mjs)
     this.warned = new Set();
     this.capturing = false;
     if (dir) {
@@ -128,6 +136,12 @@ export class Stage {
     this.capturing = true;
     const dt = DT[this.n % 3];
     const t = this.t + dt;
+    // what was cued for this frame happens with the clock stopped just before it
+    while (this.cues.length && this.cues[0].ms <= t + 0.5) await this.cues.shift().fn();
+    // the others' time passes too; whatever they sent reaches this page before the frame
+    let sent = false;
+    for (const f of this.followers) sent = (await f.step(dt)) || sent;
+    if (sent) await this.quiet(260);
     const overlay = this.overlayAt(t);
     if (overlay.cursor && this.mouseSync) {
       const { x, y } = overlay.cursor;
@@ -176,7 +190,18 @@ export class Stage {
     throw new Error(`still waiting after ${max} frames: ${pred}`);
   }
 
+  /**
+   * Cue `fn` (async) for the first frame at or after `ms`: it runs with the page's clock stopped,
+   * while the cursor moves or the clip waits, so it may wait in real time (waitFor, quiet) but
+   * must not capture frames itself.
+   */
+  at(ms, fn) {
+    this.cues.push({ ms, fn });
+    this.cues.sort((a, b) => a.ms - b.ms);
+  }
+
   async done() {
+    if (this.cues.length) throw new Error(`cues never ran: at ${this.cues.map((c) => c.ms).join(", ")} ms`);
     await Promise.all(this.writes);
     for (const side of this.side) await side.done?.();
     await this.page.context().close();
@@ -314,6 +339,50 @@ export class Stage {
       throw new Error(`the page did not show the write to ${path.basename(file)}: ${e.message}`);
     }
     await this.settle();
+  }
+
+  /**
+   * Something from outside the page (a command through the server): run `act` with the clock
+   * stopped, wait in real time until the page has news from the server, then step frames until
+   * it `shown`s (the page's own timers run on the faked clock). Returns what `act` returned.
+   */
+  async external(act, shown, { arg, max = 60, timeout = 8000, what = "the change" } = {}) {
+    const before = await this.page.evaluate(() => window.__rec.sse);
+    const out = await act();
+    try {
+      await this.page.waitForFunction((n) => window.__rec.sse > n, before, { timeout, polling: 10 });
+    } catch (e) {
+      throw new Error(`no news from the server after ${what}: ${e.message}`);
+    }
+    await this.settle();
+    await this.framesUntil(shown, max, arg);
+    return out;
+  }
+
+  /**
+   * Wait, in real time and with the clock stopped, until the page shows something that comes
+   * from outside it (a command's effect through the server, a guest's save).
+   */
+  async waitFor(shown, arg, { timeout = 8000, what = "the change" } = {}) {
+    try {
+      await this.page.waitForFunction(shown, arg, { timeout, polling: 10 });
+    } catch (e) {
+      throw new Error(`the page did not show ${what}: ${e.message}`);
+    }
+    await this.settle();
+  }
+
+  /**
+   * Wait in real time until the server has been quiet for `ms` (no event to the page), so
+   * nothing from outside lands on a frame of its own choosing (presence is batched for 150ms).
+   */
+  async quiet(ms = 220) {
+    for (let i = 0; i < 40; i++) {
+      const n = await this.page.evaluate(() => window.__rec.sse);
+      await sleep(ms);
+      if ((await this.page.evaluate(() => window.__rec.sse)) === n) return this.settle();
+    }
+    throw new Error("the server never went quiet");
   }
 
   /** A point inside the first rendered occurrence of `text` in the document (CSS px). */

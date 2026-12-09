@@ -13,15 +13,19 @@
   #term div { height: 20px; }
   #term .you { color: #f5f0e6; }
   #term .caret { display: inline-block; width: 7.8px; height: 15px; margin-bottom: -3px; background: #f5f0e6; }
+  /* whose terminal it is, when it is not the writer's */
+  #label { position: absolute; right: 24px; top: 9px; font: 500 11px/14px "RecMono", ui-monospace, monospace; color: #8c8577; letter-spacing: 0.02em; }
 </style>
 </head>
 <body>
 <div id="view"><div id="term"></div></div>
+<div id="label"></div>
 <script>
   const term = document.getElementById("term");
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // s = { lines: [{ text, you }], caret: bool, shift: px the block sits lower (a line scrolling in), fresh: opacity of the newest line }
+  // s = { lines: [{ text, you }], caret: bool, shift: px the block sits lower (a line scrolling in), fresh: opacity of the newest line, label }
   window.render = (s) => {
+    document.getElementById("label").textContent = s.label || "";
     const shown = s.lines.slice(-6);
     term.style.transform = `translateY(${s.shift || 0}px)`;
     term.innerHTML = shown

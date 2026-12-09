@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Records the landing page's five plates from the real app and encodes them.
+// Records the landing page's seven plates from the real app and encodes them.
 //
 //   npm run record [-- --app PATH] [--only N[,N]] [--jobs N] [--frames-only] [--seed N] [--work DIR]
 //
@@ -24,12 +24,14 @@ import clip2 from "./clips/2-the-last-word.mjs";
 import clip3 from "./clips/3-the-margin.mjs";
 import clip4 from "./clips/4-within-the-limit.mjs";
 import clip5 from "./clips/5-as-it-prints.mjs";
+import clip6 from "./clips/6-larger-type.mjs";
+import clip7 from "./clips/7-four-hands.mjs";
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CLIPS = [clip1, clip2, clip3, clip4, clip5];
+const CLIPS = [clip1, clip2, clip3, clip4, clip5, clip6, clip7];
 
 function args(argv) {
-  const out = { app: "..", only: null, framesOnly: false, seed: 1, jobs: Math.max(1, Math.min(3, Math.floor(os.cpus().length / 2))), work: path.join(os.tmpdir(), "redline-record") };
+  const out = { app: "..", only: null, framesOnly: false, seed: 1, jobs: Math.max(1, Math.min(3, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2))), work: path.join(os.tmpdir(), "redline-record") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => argv[++i] ?? fail(`${a} needs a value`);
@@ -61,8 +63,8 @@ mkdirSync(media, { recursive: true });
 mkdirSync(opt.work, { recursive: true });
 
 const chosen = CLIPS.filter((c) => !opt.only || opt.only.includes(c.n));
-// takes that write the same document share a lane (1 and 2: lichen.md; 4 and 5: walls.tex)
-const groups = [[1, 2], [3], [4, 5]].map((g) => chosen.filter((c) => g.includes(c.n))).filter((g) => g.length);
+// takes that write the same document share a lane (1, 2 and 6: lichen.md; 4, 5 and 7: walls.tex)
+const groups = [[1, 2, 6], [3], [4, 5, 7]].map((g) => chosen.filter((c) => g.includes(c.n))).filter((g) => g.length);
 const lanes = Array.from({ length: Math.min(opt.jobs, groups.length) }, () => []);
 for (const g of groups.sort((a, b) => frames(b) - frames(a))) lanes.sort((a, b) => frames(a) - frames(b))[0].push(...g);
 function frames(list) {
