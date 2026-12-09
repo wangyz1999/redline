@@ -15,7 +15,7 @@
  *   person shows (their cursor, their avatar, the text they wrote).
  */
 import { addComment, isSuggestion, originalText, parse, reply, type Change, type Parsed } from "./critic.js";
-import { readConfig, splitSections } from "./count.js";
+import { readConfig, splitSections, splitTexSections, splitTypstSections } from "./count.js";
 import type { Lang } from "./lang.js";
 import { diffEdits, mapPos } from "./merge.js";
 
@@ -172,8 +172,10 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The sections of a document by title, whatever level the settings count. */
 export function sectionsOf(src: string, lang: Lang = "markdown"): { title: string; start: number; end: number }[] {
-  const { config } = readConfig(src);
-  return splitSections(src, { ...config, sections: "h3" }, lang).map((s) => ({ title: s.title, start: s.start, end: s.end }));
+  const config = { ...readConfig(src).config, sections: "h3" as const };
+  // a paper's sections are its \section{}s (and the abstract), a Typst file's its = headings
+  const all = lang === "latex" ? splitTexSections(src, config) : lang === "typst" ? splitTypstSections(src, config) : splitSections(src, config, lang);
+  return all.map((s) => ({ title: s.title, start: s.start, end: s.end })).sort((a, b) => a.start - b.start);
 }
 
 /** The section named `name` (its title, case and spacing aside; a unique prefix will do). */

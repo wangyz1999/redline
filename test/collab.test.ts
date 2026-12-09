@@ -159,6 +159,16 @@ describe("authorship", () => {
 });
 
 describe("aimed edits", () => {
+  it("names a paper's sections as it prints them", () => {
+    const tex = "\\documentclass{article}\n\\begin{document}\n\\begin{abstract}\nLichens grow slowly.\n\\end{abstract}\n\\section{Method}\nWe measured every legible headstone.\n\\end{document}\n";
+    const s = aimEdit(tex, { kind: "suggest", quote: "every legible", with: "each legible" }, "codex", "latex");
+    expect(s.ok && s.section).toBe("Method");
+    const a = aimEdit(tex, { kind: "comment", quote: "grow slowly", text: "How slowly?" }, "codex", "latex");
+    expect(a.ok && a.section).toBe("Abstract");
+    const m = aimEdit(tex, { kind: "suggest", section: "method", with: "Then we fitted a line." }, "codex", "latex");
+    expect(m.ok).toBe(true);
+  });
+
   it("suggests on a quote, at the end of a section, comments and replies by ref", () => {
     const s1 = aimEdit(DOC, { kind: "suggest", quote: "valley floor", with: "valley bed", note: "plainer" }, "claude");
     expect(s1.ok && s1.text).toContain("{~~valley floor~>valley bed~~}{>>@claude: plainer<<}");
