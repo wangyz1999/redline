@@ -4,11 +4,11 @@
  */
 import { useState } from "react";
 import { ROLE_LABELS, ROLES, type Role } from "../../core/index.ts";
-import { collabApi, personColor, refreshCollab, useCollab, type Presence } from "../lib/collab.ts";
+import { collabApi, refreshCollab, useCollab, type Presence } from "../lib/collab.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { toast } from "../lib/toast.ts";
 import { copyText, cx } from "../lib/util.ts";
-import { Dialog, IconButton, Segmented } from "./ui.tsx";
+import { Avatar, Dialog, IconButton, Segmented } from "./ui.tsx";
 
 const ROLE_TIPS: Record<Role, string> = {
   view: "Reads the document and its comments",
@@ -24,16 +24,9 @@ const EXPIRES = [
   { value: "never", label: "No end" },
 ];
 
-function Dot({ name, size = 22 }: { name: string; size?: number }) {
-  return (
-    <span
-      className="inline-flex flex-none items-center justify-center rounded-full font-semibold text-white"
-      style={{ width: size, height: size, fontSize: size * 0.45, background: personColor(name) }}
-      aria-hidden
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
-  );
+/** A person or agent here: the same avatar, in the same colour, as on their review cards. */
+function Dot({ name, kind = "person", size = 22 }: { name: string; kind?: "person" | "agent"; size?: number }) {
+  return <Avatar name={name} tone={kind === "agent" ? "agent" : "human"} size={size} />;
 }
 
 /** Who else is here, for the top bar: shown only while the document is shared. */
@@ -49,7 +42,7 @@ export function PresenceDots({ me, onOpen }: { me: string; onOpen: () => void })
         <span className="flex -space-x-1.5">
           {list.slice(0, 4).map((p) => (
             <span key={p.id} className="rounded-full ring-2 ring-[var(--bg)]" data-tip={`@${p.name} · ${p.kind === "agent" ? "agent · " : ""}${p.role}${p.section ? ` · ${p.section}` : ""}`}>
-              <Dot name={p.name} size={20} />
+              <Dot name={p.name} kind={p.kind} size={20} />
             </span>
           ))}
         </span>
@@ -214,7 +207,7 @@ export function ShareDialog({ path, name, author, onClose }: { path: string; nam
             </div>
             {info!.people.map((p) => (
               <div key={p.name} className={cx("flex items-center gap-2 py-1.5", busy && "opacity-70")}>
-                <Dot name={p.name} />
+                <Dot name={p.name} kind={p.kind} />
                 <span className="flex-1 truncate text-[13px]" data-tip={p.lastSeen ? `Seen ${new Date(p.lastSeen).toLocaleString()}` : p.id ? "Not joined yet" : undefined}>
                   @{p.name}
                   {p.kind === "agent" && <span className="rl-badge is-agent ml-1.5 h-[17px] text-[10px]">agent</span>}

@@ -36,6 +36,16 @@
   --agent-bg: rgba(114, 70, 198, 0.1);
   --human: #2459c4;
   --human-bg: rgba(36, 89, 196, 0.1);
+  /* one colour per person (personSlot): avatars, cursors, who wrote it; white text on them */
+  --person-0: #c2410c;
+  --person-1: #0369a1;
+  --person-2: #a21caf;
+  --person-3: #0f766e;
+  --person-4: #a16207;
+  --person-5: #2459c4;
+  --person-6: #7246c6;
+  --person-7: #be185d;
+  --on-person: #fff;
   --suggest: #1a7f37;
   --suggest-bg: rgba(26, 127, 55, 0.1);
   --warn: #b25e09;
@@ -93,6 +103,15 @@
   --agent-bg: rgba(185, 160, 255, 0.14);
   --human: #7fb0ff;
   --human-bg: rgba(127, 176, 255, 0.14);
+  --person-0: #fb923c;
+  --person-1: #38bdf8;
+  --person-2: #e879f9;
+  --person-3: #2dd4bf;
+  --person-4: #eab308;
+  --person-5: #7fb0ff;
+  --person-6: #b9a0ff;
+  --person-7: #f472b6;
+  --on-person: #14151a;
   --suggest: #3fb950;
   --suggest-bg: rgba(63, 185, 80, 0.14);
   --warn: #e7a14a;
@@ -2427,7 +2446,7 @@ button.rl-peek-chip:hover {
   padding: 0 4px;
   border-radius: 3px 3px 3px 0;
   background: var(--peer);
-  color: #fff;
+  color: var(--on-person);
   font: 600 10px/14px var(--ui-font, system-ui, sans-serif);
   white-space: nowrap;
   opacity: 0;

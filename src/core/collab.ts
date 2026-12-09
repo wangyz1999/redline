@@ -11,6 +11,8 @@
  *   closest wording, so an agent can reconsider instead of editing the wrong text.
  * - Events: what happened between two versions (suggested, accepted, rejected, replied,
  *   resolved), so an agent learns that someone answered it or decided.
+ * - Colours: which of the page's person colours each name gets, the same everywhere a
+ *   person shows (their cursor, their avatar, the text they wrote).
  */
 import { addComment, isSuggestion, originalText, parse, reply, type Change, type Parsed } from "./critic.js";
 import { readConfig, splitSections } from "./count.js";
@@ -397,4 +399,40 @@ export function reviewEvents(before: string, after: string, lang: Lang = "markdo
     }
   });
   return out;
+}
+
+// ---------------------------------------------------------------- one colour per person
+
+/** How many person colours the page has (`--person-0` ... in its stylesheet). */
+export const PERSON_SLOTS = 8;
+
+function nameHash(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/**
+ * Which of `slots` colours a name gets (case does not matter). Everyone in `roster` (a shared
+ * document's people, in a fixed order) gets a different one while there are enough, each
+ * starting from the one its name picks; any other name keeps the one its name picks, moved
+ * off the roster's while one is free. Without a roster a name's colour depends on it alone.
+ */
+export function personSlot(name: string, roster: readonly string[] = [], slots = PERSON_SLOTS): number {
+  const given = new Map<string, number>();
+  const used = new Set<number>();
+  const pick = (key: string) => {
+    let s = nameHash(key) % slots;
+    if (used.size < slots) while (used.has(s)) s = (s + 1) % slots;
+    return s;
+  };
+  for (const r of roster) {
+    const key = r.toLowerCase();
+    if (!key || given.has(key)) continue;
+    const s = pick(key);
+    given.set(key, s);
+    used.add(s);
+  }
+  const key = name.toLowerCase();
+  return given.get(key) ?? pick(key);
 }

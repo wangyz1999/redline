@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { may, useCollab } from "../lib/collab.ts";
+import { may, useCollab, usePersonColor } from "../lib/collab.ts";
 import { argKeys, changeAmount, CITE_CMDS, closestKeys, isSuggestion, REF_CMDS, scanTex, type Change, type DocStats, type Parsed } from "../../core/index.ts";
 import { texInfoField } from "../editor/texState.ts";
 import { authorOf, authorTone, commentContext, isFeedItem, isHumanAuthor, threadOf } from "../lib/changes.ts";
@@ -107,6 +107,7 @@ function NoteRow({
 }) {
   const tone = authorTone(author, me);
   const mine = isHumanAuthor(author, me);
+  const color = usePersonColor();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(text);
   return (
@@ -114,7 +115,7 @@ function NoteRow({
       <Avatar name={author} tone={tone} size={22} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className={cx("text-[12px] font-semibold", tone === "agent" ? "text-agent" : tone === "human" ? "text-human" : "text-muted")}>
+          <span className={cx("text-[12px] font-semibold", !author && "text-muted")} style={author ? { color: color(author) } : undefined}>
             {author ? `@${author}` : "Anonymous"}
           </span>
           {mine && !editing && (

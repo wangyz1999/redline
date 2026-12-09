@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { usePersonColor } from "../lib/collab.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { cx } from "../lib/util.ts";
 
@@ -348,8 +349,9 @@ export function Confirm({
 }
 
 export function Avatar({ name, tone, size = 22 }: { name?: string; tone: "human" | "agent" | "anon"; size?: number }) {
+  const color = usePersonColor();
   return (
-    <span className={cx("rl-avatar", `tone-${tone}`)} style={{ width: size, height: size, fontSize: size * 0.48 }} aria-hidden>
+    <span className={cx("rl-avatar", `tone-${tone}`)} style={{ width: size, height: size, fontSize: size * 0.48, background: name && tone !== "anon" ? color(name) : undefined }} aria-hidden>
       {tone === "agent" ? <Icon icon={I.robot} /> : (name?.[0] ?? "?").toUpperCase()}
     </span>
   );

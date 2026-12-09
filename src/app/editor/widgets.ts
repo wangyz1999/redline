@@ -12,11 +12,13 @@ export class ChipWidget extends WidgetType {
     readonly tone: string,
     readonly initial: string,
     readonly state: string,
+    /** The author's colour (`personColor`). */
+    readonly color: string | null = null,
   ) {
     super();
   }
   eq(o: ChipWidget) {
-    return o.id === this.id && o.count === this.count && o.tone === this.tone && o.initial === this.initial && o.state === this.state;
+    return o.id === this.id && o.count === this.count && o.tone === this.tone && o.initial === this.initial && o.state === this.state && o.color === this.color;
   }
   toDOM() {
     const el = document.createElement("span");
@@ -29,6 +31,7 @@ export class ChipWidget extends WidgetType {
     el.innerHTML = `<span class="cm-lp-chip-av">${this.initial}</span>${svg(I.comment, "cm-lp-chip-ic")}${
       this.count > 1 ? `<span class="cm-lp-chip-n">${this.count}</span>` : ""
     }`;
+    if (this.color) (el.firstElementChild as HTMLElement).style.background = this.color;
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();

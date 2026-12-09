@@ -49,7 +49,7 @@ import {
   type TexTableOp,
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
-import { clientId, collabApi, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
+import { clientId, collabApi, colorsKey, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
 import { setAuthored, setPeers } from "../editor/presence.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
@@ -313,6 +313,11 @@ export class Controller implements EditorHost {
     const effects = roleLock.reconfigure(lockExt(this.locked()));
     this.docView.dispatch({ effects });
     this.srcView.dispatch({ effects });
+  }
+  /** The person colours changed (someone joined or left): draw what carries them again. */
+  private recolor() {
+    this.roleChanged(); // a reconfiguration rebuilds the preview's chips
+    this.refreshAuthors(0);
   }
   /** Who an edit made through `suggestAs` is signed by, while it is made. */
   private as: string | null = null;
@@ -927,7 +932,9 @@ export class Controller implements EditorHost {
     es.addEventListener("presence", (e) => {
       try {
         const list = JSON.parse((e as MessageEvent).data) as Presence[];
+        const colors = colorsKey();
         setPresence(list);
+        if (colorsKey() !== colors) this.recolor();
         const peers = list
           .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
           .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to! }));
@@ -939,7 +946,7 @@ export class Controller implements EditorHost {
       }
     });
     es.addEventListener("collab", () => {
-      void refreshCollab(path).then(() => this.roleChanged());
+      void refreshCollab(path).then(() => this.recolor());
     });
     es.addEventListener("doc", (e) => {
       try {
