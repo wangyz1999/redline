@@ -49,8 +49,8 @@ import {
   type TexTableOp,
 } from "../../core/index.ts";
 import { api, ApiError, type Doc, type DocxInfo, type SaveReason } from "../lib/api.ts";
-import { clientId, collabApi, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
-import { setAuthored, setPeers } from "../editor/presence.ts";
+import { clientId, collabApi, colorsKey, getGuest, isShared, may, myRole, personColor, refreshCollab, sendPresence, setPresence, type Presence } from "../lib/collab.ts";
+import { peerWrote, setAuthored, setPeers } from "../editor/presence.ts";
 import { describeSummary, summarizeRemote, type RemoteSummary } from "../lib/changes.ts";
 import {
   insertBlock,
@@ -112,7 +112,8 @@ export interface DocSnapshot {
 export type FormatName = InlineFormat | LineFormat | "link" | "color" | "codeblock" | "mathblock" | "hr" | "table";
 
 type Events = {
-  remote: { summary: RemoteSummary; prev: string; next: string };
+  /** `by`: who saved it through redline (a participant); null when it was edited outside redline. */
+  remote: { summary: RemoteSummary; prev: string; next: string; by: string | null };
   prompt: { kind: "link" | "comment"; view: EditorView };
   openThread: { id: number };
   openBudget: Record<string, never>;
@@ -176,6 +177,8 @@ export class Controller implements EditorHost {
   private again = false;
   /** Another page saved while this one's save was in flight. */
   private behind = false;
+  /** Who wrote the changes that arrived during a save (null: one of them came from outside redline). */
+  private behindBy: string | null = null;
   private freshTimer: ReturnType<typeof setTimeout> | null = null;
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
   private openSeq = 0;
@@ -310,6 +313,11 @@ export class Controller implements EditorHost {
     const effects = roleLock.reconfigure(lockExt(this.locked()));
     this.docView.dispatch({ effects });
     this.srcView.dispatch({ effects });
+  }
+  /** The person colours changed (someone joined or left): draw what carries them again. */
+  private recolor() {
+    this.roleChanged(); // a reconfiguration rebuilds the preview's chips
+    this.refreshAuthors(0);
   }
   /** Who an edit made through `suggestAs` is signed by, while it is made. */
   private as: string | null = null;
@@ -924,11 +932,13 @@ export class Controller implements EditorHost {
     es.addEventListener("presence", (e) => {
       try {
         const list = JSON.parse((e as MessageEvent).data) as Presence[];
+        const colors = colorsKey();
         setPresence(list);
+        if (colorsKey() !== colors) this.recolor();
         const peers = list
           .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
           .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to! }));
-        const effects = setPeers.of(peers);
+        const effects = setPeers.of({ peers, at: Date.now() });
         this.docView.dispatch({ effects });
         this.srcView.dispatch({ effects });
       } catch {
@@ -936,7 +946,7 @@ export class Controller implements EditorHost {
       }
     });
     es.addEventListener("collab", () => {
-      void refreshCollab(path).then(() => this.roleChanged());
+      void refreshCollab(path).then(() => this.recolor());
     });
     es.addEventListener("doc", (e) => {
       try {
@@ -972,6 +982,7 @@ export class Controller implements EditorHost {
     }
     if (this.inflight) {
       // which came first is not known yet: read the file again once the save is answered
+      this.behindBy = this.behind && this.behindBy === null ? null : (doc.by ?? null);
       this.behind = true;
       return;
     }
@@ -993,9 +1004,16 @@ export class Controller implements EditorHost {
     if (shown !== doc.text) this.requestSave("edit");
     else this.set({ status: "live", dirty: false, conflict: null });
     const summary = summarizeRemote(prev, doc.text, this.lang);
+    // a participant's save names them; only a write nobody can name is an outside edit
+    const by = doc.by ?? null;
     this.pulse(summary.fresh);
-    this.emit("remote", { summary, prev, next: doc.text });
-    if (originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
+    if (by) {
+      const wrote = peerWrote.of({ name: by, at: Date.now() });
+      this.docView.dispatch({ effects: wrote });
+      this.srcView.dispatch({ effects: wrote });
+    }
+    this.emit("remote", { summary, prev, next: doc.text, by });
+    if (by === null && originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
     forgetImages();
     this.refreshProject(800);
   }
@@ -1099,7 +1117,8 @@ export class Controller implements EditorHost {
       this.inflight = false;
       if (this.behind && path === this.snap.path) {
         this.behind = false;
-        void api.doc(path).then((d) => this.onRemote(d), () => undefined);
+        const by = this.behindBy;
+        void api.doc(path).then((d) => this.onRemote({ ...d, by }), () => undefined);
       }
       if (this.again || (this.pendingReason && this.text !== this.savedText)) {
         this.again = false;

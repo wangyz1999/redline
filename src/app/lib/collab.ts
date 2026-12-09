@@ -4,7 +4,7 @@
  * Share dialog makes. Nothing here runs for a file that is not shared, beyond one request.
  */
 import { useSyncExternalStore } from "react";
-import { can, type Role } from "../../core/index.ts";
+import { can, personSlot, type Role } from "../../core/index.ts";
 import { ApiError } from "./api.ts";
 
 export interface Guest {
@@ -124,6 +124,7 @@ export async function refreshCollab(path: string | null) {
   if (!path) {
     info = null;
     presence = [];
+    updateRoster();
     return emit();
   }
   try {
@@ -136,11 +137,13 @@ export async function refreshCollab(path: string | null) {
     if (mine !== seq) return;
     info = null;
   }
+  updateRoster();
   emit();
 }
 
 export const setPresence = (list: Presence[]) => {
   presence = list;
+  updateRoster();
   emit();
 };
 
@@ -190,9 +193,39 @@ export function sendPresence(path: string, at: () => { from: number; to: number;
   }, 300);
 }
 
-/** A stable colour per name. */
+// ---------------------------------------------------------------- one colour per person
+
+/** The shared document's people in a fixed order: the host, the invited, then anyone else here. */
+let roster: string[] = [];
+let rosterKey = "";
+function updateRoster() {
+  const names = info?.shared ? [info.host ?? "", ...info.people.map((p) => p.name), ...presence.map((p) => p.name)] : [];
+  const list = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))];
+  const key = list.join(" ");
+  if (key === rosterKey) return;
+  rosterKey = key;
+  roster = list;
+}
+/** Changes when the colours do (someone joined or left the shared document). */
+export const colorsKey = () => rosterKey;
+
+/**
+ * A person's colour (a CSS value for light and dark themes): the same for their cursor, their
+ * avatar and the text they wrote, and different for each person in a shared document.
+ */
 export function personColor(name: string): string {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return `hsl(${h % 360} 65% 48%)`;
+  return `var(--person-${personSlot(name, roster)})`;
+}
+
+/** `personColor`, for a component that should follow when the colours change. */
+export function usePersonColor(): (name: string) => string {
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    colorsKey,
+    colorsKey,
+  );
+  return personColor;
 }

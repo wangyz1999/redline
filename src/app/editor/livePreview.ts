@@ -16,6 +16,7 @@ import { EditorState, RangeSet, StateEffect, StateField, type Range, type Text }
 import type { SyntaxNode } from "@lezer/common";
 import { findTables, frontMatterRange, isSuggestion, readConfig } from "../../core/index.ts";
 import { authorTone, threadOf } from "../lib/changes.ts";
+import { personColor } from "../lib/collab.ts";
 import { fmt } from "../lib/util.ts";
 import { criticField, type CriticState } from "./critic.ts";
 import { docFormat, docLang } from "./langFacet.ts";
@@ -244,7 +245,7 @@ function criticStep(ctx: LPContext) {
       if (thread.length) {
         const last = thread[thread.length - 1].note;
         const who = last.author ?? "?";
-        const widget = new ChipWidget(c.id, thread.length, authorTone(last.author, me), who, state.trim());
+        const widget = new ChipWidget(c.id, thread.length, authorTone(last.author, me), who, state.trim(), last.author ? personColor(last.author) : null);
         replaceWith(notesFrom, c.end, Decoration.replace({ widget }), true);
         delims.add(notesFrom, c.end);
       } else hide(notesFrom, c.end);

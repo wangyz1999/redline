@@ -2,13 +2,13 @@
  * Sharing a document: start and stop, invite a person (a link) or an agent (two variables),
  * set what each may do, hand the document to someone, and see who is here now.
  */
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ROLE_LABELS, ROLES, type Role } from "../../core/index.ts";
-import { collabApi, personColor, refreshCollab, useCollab, type Presence } from "../lib/collab.ts";
+import { collabApi, refreshCollab, useCollab, type Presence } from "../lib/collab.ts";
 import { Icon, I } from "../lib/icons.tsx";
 import { toast } from "../lib/toast.ts";
 import { copyText, cx } from "../lib/util.ts";
-import { Dialog, IconButton, Segmented } from "./ui.tsx";
+import { Avatar, Dialog, IconButton, Segmented } from "./ui.tsx";
 
 const ROLE_TIPS: Record<Role, string> = {
   view: "Reads the document and its comments",
@@ -24,39 +24,72 @@ const EXPIRES = [
   { value: "never", label: "No end" },
 ];
 
-function Dot({ name, size = 22 }: { name: string; size?: number }) {
-  return (
-    <span
-      className="inline-flex flex-none items-center justify-center rounded-full font-semibold text-white"
-      style={{ width: size, height: size, fontSize: size * 0.45, background: personColor(name) }}
-      aria-hidden
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
-  );
+/** A person or agent here: the same avatar, in the same colour, as on their review cards. */
+function Dot({ name, kind = "person", size = 22 }: { name: string; kind?: "person" | "agent"; size?: number }) {
+  return <Avatar name={name} tone={kind === "agent" ? "agent" : "human"} size={size} />;
 }
 
-/** Who else is here, for the top bar: shown only while the document is shared. */
+// the top bar's stack: 20px avatars overlapping by 8px, at most four, then "+N"
+const AV = 20;
+const STEP = 12;
+const PAD = 4;
+const MOST = 4;
+const stackWidth = (shown: number, more: boolean) => AV + (shown - 1) * STEP + (more ? STEP : 0) + PAD;
+
+/**
+ * Who else is here, for the top bar: shown only while the document is shared. The stack gives
+ * way before the file name does: it shrinks first, showing fewer avatars and "+N".
+ */
 export function PresenceDots({ me, onOpen }: { me: string; onOpen: () => void }) {
   const { info, presence } = useCollab();
-  if (!info?.shared) return null;
+  const ref = useRef<HTMLButtonElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  const shared = !!info?.shared;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setRoom(el.clientWidth);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, [shared]);
+  if (!shared) return null;
   const seen = new Map<string, Presence>();
   for (const p of presence) if (p.name !== me && !seen.has(p.name)) seen.set(p.name, p);
   const list = [...seen.values()];
+  // its size comes from how many are here, never from how many it shows, so it cannot flicker
+  const full = list.length ? stackWidth(Math.min(list.length, MOST), list.length > MOST) : 0;
+  const least = list.length ? stackWidth(1, list.length > 1) : 0;
+  let shown = Math.min(list.length, MOST);
+  while (shown > 1 && room !== null && stackWidth(shown, shown < list.length) > room + 0.5) shown--;
+  const hidden = list.slice(shown);
   return (
-    <button type="button" className="inline-flex h-[26px] items-center gap-1 rounded-full px-1 hover:bg-hover" onClick={onOpen} data-tip="Share" aria-label="Share and people">
+    <button
+      ref={ref}
+      type="button"
+      className={cx("inline-flex h-[26px] items-center overflow-hidden rounded-full hover:bg-hover", list.length ? "px-0.5" : "flex-none px-1")}
+      style={list.length ? { flex: `0 1000000 ${full}px`, minWidth: least } : undefined}
+      onClick={onOpen}
+      data-tip="Share"
+      aria-label="Share and people"
+    >
       {list.length ? (
-        <span className="flex -space-x-1.5">
-          {list.slice(0, 4).map((p) => (
+        <span className="flex -space-x-2">
+          {list.slice(0, shown).map((p) => (
             <span key={p.id} className="rounded-full ring-2 ring-[var(--bg)]" data-tip={`@${p.name} · ${p.kind === "agent" ? "agent · " : ""}${p.role}${p.section ? ` · ${p.section}` : ""}`}>
-              <Dot name={p.name} size={20} />
+              <Dot name={p.name} kind={p.kind} size={AV} />
             </span>
           ))}
+          {hidden.length > 0 && (
+            <span className="grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1 text-[9.5px] font-semibold text-muted ring-2 ring-[var(--bg)]" data-tip={hidden.map((p) => `@${p.name}`).join(", ")}>
+              +{hidden.length}
+            </span>
+          )}
         </span>
       ) : (
         <Icon icon={I.users} className="text-[12px] text-muted" />
       )}
-      {list.length > 4 && <span className="text-[11px] text-muted">+{list.length - 4}</span>}
     </button>
   );
 }
@@ -214,7 +247,7 @@ export function ShareDialog({ path, name, author, onClose }: { path: string; nam
             </div>
             {info!.people.map((p) => (
               <div key={p.name} className={cx("flex items-center gap-2 py-1.5", busy && "opacity-70")}>
-                <Dot name={p.name} />
+                <Dot name={p.name} kind={p.kind} />
                 <span className="flex-1 truncate text-[13px]" data-tip={p.lastSeen ? `Seen ${new Date(p.lastSeen).toLocaleString()}` : p.id ? "Not joined yet" : undefined}>
                   @{p.name}
                   {p.kind === "agent" && <span className="rl-badge is-agent ml-1.5 h-[17px] text-[10px]">agent</span>}

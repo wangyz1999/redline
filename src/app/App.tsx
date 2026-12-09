@@ -214,24 +214,26 @@ export function App() {
   // ---- events from the controller
   useEffect(() => {
     const offs = [
-      controller.on("remote", ({ summary }) => {
+      controller.on("remote", ({ summary, by }) => {
         setFreshCards(new Set(summary.fresh));
         setTimeout(() => setFreshCards(new Set()), 4000);
         const news = describeSummary(summary);
-        // the review feed already shows what arrived (fresh cards light up): no toast over it
-        if (news && reviewingRef.current) {
+        // a participant typing shows as their caret; the review feed shows what arrived (fresh
+        // cards light up): no toast over either
+        if ((news && reviewingRef.current) || (by && !news)) {
           const open = keyed("remote");
-          if (open) dismiss(open.id);
+          if (open && news) dismiss(open.id);
           return;
         }
         // one toast for a run of writes: it updates in place with the running total
         const total = (remoteRef.current = keyed("remote") && remoteRef.current ? addSummaries(remoteRef.current, summary) : summary);
         const what = describeSummary(total);
-        const people = total.authors.filter((a) => isHumanAuthor(a, controller.author()));
-        const who = total.authors.length ? total.authors.map((a) => `@${a}`).join(", ") : "The agent";
+        const names = by ? [by, ...total.authors.filter((a) => a !== by)] : total.authors;
+        const people = names.filter((a) => isHumanAuthor(a, controller.author()));
+        const who = names.length ? names.map((a) => `@${a}`).join(", ") : "The agent";
         toast({
-          tone: total.authors.length && people.length === total.authors.length ? "info" : "agent",
-          who: total.authors[0],
+          tone: names.length && people.length === names.length ? "info" : "agent",
+          who: names[0],
           title: what ? `${who} updated the file` : "The file changed on disk",
           body: what || "Edited outside redline",
           actions: total.newSuggestions || total.newComments || total.newReplies ? [{ label: "Review", run: () => showPanelRight("review") }] : undefined,

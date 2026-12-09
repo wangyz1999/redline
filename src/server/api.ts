@@ -11,7 +11,7 @@
  *                                              { version } | { version, text, merged } when
  *                                              changes since baseVersion were merged in |
  *                                              409 { error: "conflict", doc } | 403 (the role)
- *   GET    /api/events?path=&client=            server-sent events: "doc" (Doc), "history", "missing",
+ *   GET    /api/events?path=&client=            server-sent events: "doc" (Doc, with `by`), "history", "missing",
  *                                              "presence" (Presence[]), "collab" (who is in it changed)
  *   GET    /api/history?path=                   { entries: HistoryEntry[] } newest first
  *   GET    /api/history/entry?path=&id=         { entry, text }
@@ -165,6 +165,10 @@ export interface Doc {
   format: Format;
   /** A Word file: its working copy, and the view of the .docx at the last read or Apply. */
   docx?: DocxState;
+  /** On the event stream: who saved this version through redline; null for an edit outside it. */
+  by?: string | null;
+  /** That save was an agent's. */
+  agent?: boolean;
 }
 
 /** The file that holds a document's text: a Word file's working copy, else the file itself. */
@@ -503,7 +507,7 @@ export function createApi(options: ApiOptions = {}) {
     // an edit outside redline: nobody to name (suggestions keep the author they are signed with)
     await recordWrite(w.file, before, doc.text, null, langOf(w.file)).catch(() => undefined);
     if (await snapshot(w.file, doc.text, "disk")) broadcast(w, "history", { path: w.file });
-    broadcast(w, "doc", doc);
+    broadcast(w, "doc", { ...doc, by: null });
     wake(w.file);
   };
 
@@ -576,7 +580,7 @@ export function createApi(options: ApiOptions = {}) {
       if (current !== null) await recordWrite(file, current, next, o.by, lang).catch(() => undefined);
       if (w) {
         if (changed) broadcast(w, "history", { path: file });
-        broadcast(w, "doc", await loadDoc(file), o.client);
+        broadcast(w, "doc", { ...(await loadDoc(file)), by: o.by, ...(o.agent ? { agent: true } : {}) }, o.client);
       }
       wake(file);
       return { version, text: next, merged };

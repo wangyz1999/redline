@@ -13,6 +13,8 @@ import {
   locateQuote,
   merge3,
   parse,
+  personSlot,
+  PERSON_SLOTS,
   proposeAt,
   reject,
   reply,
@@ -183,5 +185,33 @@ describe("aimed edits", () => {
     expect(!gone.ok && gone.changed && gone.threads).toEqual([]);
     const bad = aimEdit(DOC, { kind: "comment", quote: "", text: "hi" }, "claude");
     expect(!bad.ok && bad.changed).toBe(false);
+  });
+});
+
+describe("person colours", () => {
+  it("gives a name the same colour wherever it shows, whatever its case", () => {
+    expect(personSlot("Alice")).toBe(personSlot("alice"));
+    for (const n of ["alice", "bob", "claude", "human", "x"]) {
+      const s = personSlot(n);
+      expect(s).toBeGreaterThanOrEqual(0);
+      expect(s).toBeLessThan(PERSON_SLOTS);
+    }
+    // the usual pair, you and your agent, keep apart
+    expect(personSlot("human")).not.toBe(personSlot("claude"));
+  });
+
+  it("keeps a shared document's people apart while there are colours enough", () => {
+    const roster = ["hana", "alice", "bob", "claude", "human", "carol", "dan", "erin"];
+    const slots = roster.map((n) => personSlot(n, roster));
+    expect(new Set(slots).size).toBe(roster.length);
+    // the same on every page, and earlier people keep theirs when someone joins
+    expect(personSlot("bob", roster)).toBe(personSlot("BOB", roster.slice(0, 4)));
+    expect(personSlot("hana", roster)).toBe(personSlot("hana"));
+    // a name outside the roster avoids its colours while one is free
+    const few = ["hana", "alice"];
+    expect(few.map((n) => personSlot(n, few))).not.toContain(personSlot("zed", few));
+    // more people than colours: still a colour each
+    const many = [...roster, "fay", "gus"];
+    for (const n of many) expect(personSlot(n, many)).toBeLessThan(PERSON_SLOTS);
   });
 });
