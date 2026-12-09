@@ -36,6 +36,8 @@ export interface Presence {
   from?: number;
   to?: number;
   active?: string | null;
+  /** The version of the text `from`/`to` count in. */
+  version?: string;
 }
 
 export interface CollabInfo {
@@ -182,7 +184,7 @@ let presenceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSent = "";
 
 /** Where this page's cursor is (sent at most every 300 ms, and only for a shared document). */
-export function sendPresence(path: string, at: () => { from: number; to: number; section: string | null; active: string | null; name: string }) {
+export function sendPresence(path: string, at: () => { from: number; to: number; section: string | null; active: string | null; name: string; version: string }) {
   if (!info?.shared) return;
   if (presenceTimer) clearTimeout(presenceTimer);
   presenceTimer = setTimeout(() => {

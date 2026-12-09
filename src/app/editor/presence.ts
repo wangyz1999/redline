@@ -12,6 +12,8 @@ export interface Peer {
   color: string;
   from: number;
   to: number;
+  /** Reported against an older version of the text: keep the caret where edits since moved it. */
+  stale?: boolean;
 }
 
 /** How long a collaborator's name stays beside their caret after they type or move it. */
@@ -96,6 +98,7 @@ export const peersField = StateField.define<PeersState>({
         const before = new Map(peers.map((p) => [p.id, p]));
         peers = e.value.peers.map((p) => {
           const b = before.get(p.id);
+          if (b && p.stale) return { ...p, from: b.from, to: b.to, movedAt: b.movedAt };
           return { ...p, movedAt: !b || b.from !== p.from || b.to !== p.to ? now : b.movedAt };
         });
         redraw = true;

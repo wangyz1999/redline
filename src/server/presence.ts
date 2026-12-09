@@ -17,6 +17,8 @@ export interface Presence {
   to?: number;
   /** The ref of the suggestion or thread they have open. */
   active?: string | null;
+  /** The version of the text `from`/`to` count in. */
+  version?: string;
 }
 
 const AGENT_TTL = 120_000;

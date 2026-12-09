@@ -261,7 +261,7 @@ export class Controller implements EditorHost {
     sendPresence(path, () => {
       const { from, to } = view.state.selection.main;
       const heads = this.texHeadingsOrOutline(from);
-      return { from, to, section: heads, active: this.snap.active !== null ? String(this.snap.active) : null, name: this.author() };
+      return { from, to, section: heads, active: this.snap.active !== null ? String(this.snap.active) : null, name: this.author(), version: this.version ?? "" };
     });
   }
 
@@ -937,7 +937,8 @@ export class Controller implements EditorHost {
         if (colorsKey() !== colors) this.recolor();
         const peers = list
           .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
-          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to! }));
+          // a position counted in another version of the text (an edit crossed it) waits for the next report
+          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to!, stale: !!p.version && !!this.version && p.version !== this.version }));
         const effects = setPeers.of({ peers, at: Date.now() });
         this.docView.dispatch({ effects });
         this.srcView.dispatch({ effects });

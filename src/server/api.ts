@@ -55,7 +55,7 @@
  *                                              always stop sharing or take the file back)
  *   GET    /api/collab/events?path=&since=&wait=   { events, last }: what happened, with who
  *   GET    /api/authors?path=                   { version, spans, totals }: who wrote, who approved
- *   POST   /api/presence        {path, client, from, to, section, active}
+ *   POST   /api/presence        {path, client, from, to, section, active, version}
  *
  * The guest port (`api.guest`) answers only requests with an invitation (the cookie
  * `POST /api/join {token}` sets, or `Authorization: Bearer`), only routes in GUEST_ROUTES,
@@ -1112,6 +1112,7 @@ export function createApi(options: ApiOptions = {}) {
           from: num(body.from),
           to: num(body.to),
           active: typeof body.active === "string" ? body.active.slice(0, 20) : null,
+          version: typeof body.version === "string" ? body.version.slice(0, 80) : undefined,
         });
         return send(res, 200, { ok: true });
       }

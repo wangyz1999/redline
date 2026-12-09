@@ -41,4 +41,15 @@ describe("collaborators' carets", () => {
     s = s.update({ effects: peerWrote.of({ name: "Alice", at: 1000 + NAME_MS + 10 }) }).state;
     expect(carets(s)).toEqual({ alice: { at: 9, named: true }, bob: { at: 20, named: false } });
   });
+
+  it("keeps a caret where edits moved it when its report predates them", () => {
+    let s = start.update({ effects: setPeers.of({ peers: [peer("alice", 9)], at: 1000 }) }).state;
+    s = s.update({ changes: { from: 0, insert: "Big " } }).state;
+    // the server sends alice's old place again (counted before the edit): it does not jump back
+    s = s.update({ effects: setPeers.of({ peers: [{ ...peer("alice", 9), stale: true }], at: 1000 + NAME_MS }) }).state;
+    expect(carets(s).alice).toEqual({ at: 13, named: false });
+    // her next report, in the current text, moves it
+    s = s.update({ effects: setPeers.of({ peers: [peer("alice", 20)], at: 1000 + 2 * NAME_MS }) }).state;
+    expect(carets(s).alice).toEqual({ at: 20, named: true });
+  });
 });
