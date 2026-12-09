@@ -29,7 +29,9 @@ import {
   formatTable,
   formatOf,
   langOf,
+  diffEdits,
   macroDefs,
+  mapPos,
   merge3,
   originalText,
   parse,
@@ -259,8 +261,11 @@ export class Controller implements EditorHost {
     const path = this.snap.path;
     if (!path || !isShared()) return;
     sendPresence(path, () => {
-      const { from, to } = view.state.selection.main;
-      const heads = this.texHeadingsOrOutline(from);
+      const sel = view.state.selection.main;
+      // counted in the saved text, the version the others have, not in what is still being typed
+      const edits = this.text === this.savedText ? [] : diffEdits(this.text, this.savedText);
+      const [from, to] = [mapPos(sel.from, edits, -1), mapPos(sel.to, edits, -1)];
+      const heads = this.texHeadingsOrOutline(sel.from);
       return { from, to, section: heads, active: this.snap.active !== null ? String(this.snap.active) : null, name: this.author(), version: this.version ?? "" };
     });
   }
@@ -935,10 +940,12 @@ export class Controller implements EditorHost {
         const colors = colorsKey();
         setPresence(list);
         if (colorsKey() !== colors) this.recolor();
+        // positions are counted in a saved version: carry them over what is typed here and not saved yet
+        const mine = this.text === this.savedText ? [] : diffEdits(this.savedText, this.text);
         const peers = list
           .filter((p) => p.id !== clientId && typeof p.from === "number" && typeof p.to === "number")
           // a position counted in another version of the text (an edit crossed it) waits for the next report
-          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: p.from!, to: p.to!, stale: !!p.version && !!this.version && p.version !== this.version }));
+          .map((p) => ({ id: p.id, name: p.name, color: personColor(p.name), from: mapPos(p.from!, mine), to: mapPos(p.to!, mine), stale: !!p.version && !!this.version && p.version !== this.version }));
         const effects = setPeers.of({ peers, at: Date.now() });
         this.docView.dispatch({ effects });
         this.srcView.dispatch({ effects });
@@ -1094,6 +1101,8 @@ export class Controller implements EditorHost {
       }
       const dirty = this.text !== this.savedText;
       this.set({ status: dirty ? "saving" : "saved", dirty, lastSaved: Date.now() });
+      // the caret again, counted in the version just saved, so the others' carets catch up
+      this.tellPresence(this.srcView.hasFocus ? this.srcView : this.docView);
       this.refreshAuthors();
       if (this.lang === "latex") this.refreshProject(1500);
       if (this.savedTimer) clearTimeout(this.savedTimer);
