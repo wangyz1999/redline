@@ -1,6 +1,6 @@
 # redline art
 
-Eight flat ink drawings for the landing page, one family with the logo. Every piece is
+Ten flat ink drawings for the landing page, one family with the logo. Every piece is
 self-contained: no external references, palette only (`#f5f0e6` `#24211c` `#c23a2c`
 `#4f6f3a` `#b8c49e` `#e5c56f`), exactly one red line, ids prefixed with the file name,
 `aria-hidden="true"` on the root. They are decoration: give them no alt text.
@@ -21,12 +21,14 @@ The strokes are authored 1:1 with the viewBox at the widest size. The files carr
 | `plate-3.svg` | 0 0 180 190 | 180 | 140 | 120 | left, right | sweet pea tendrils coiled round a red string; a bee on a straw flower |
 | `plate-4.svg` | 0 0 180 170 | 180 | 140 | 120 | left | pear espaliered on wires, the top wire red, one shoot clipped at it |
 | `plate-5.svg` | 0 0 180 230 | 180 | 140 | 120 | none | herbarium sheet, red-veined sorrel, label *Rumex sanguineus L.* |
+| `plate-6.svg` | 0 0 180 190 | 180 | 140 | 120 | left | croziers unfurling from a red ground line, the main tip moss; an open frond, its tip still curled |
+| `plate-7.svg` | 0 0 180 200 | 180 | 140 | 120 | right | a dandelion clock on a red stem; four seeds drift off, one has come up green |
 | `install.svg` | 0 0 180 78 | 180 | 140 | 120 | none | a red drill line with three seeds |
 | `closing.svg` | 0 30 180 158 | 180 | 140 | 120 | none | log end, the newest ring red, the wren on top |
 
 "Bleeds" are the sides where lines run off the viewBox; set the piece flush to that
 edge, i.e. the viewport edge or the mat. The bleeds fit the brief's alternation: I right,
-II left, and so on. The `closing.svg` viewBox starts at y=30 on purpose.
+II left, and so on through VII. The `closing.svg` viewBox starts at y=30 on purpose.
 
 ## Draw-on hook
 

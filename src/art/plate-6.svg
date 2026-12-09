@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 190" aria-hidden="true">
+<defs>
+<filter id="plate-6-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="17" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+<path id="plate-6-p" d="M0 0C5 -4.4 13 -5.4 22 -1.4C13 2.6 5 2.8 0 0Z"/>
+</defs>
+<g class="f" fill="#b8c49e" filter="url(#plate-6-rough)" transform="translate(-5 5)">
+<path d="M-6 164C-6 154 2 147.4 14 146.4C26 145.4 34 151 37 158.4C37.6 160.4 37.8 162 37.6 163.4C24 162.6 8 163 -6 164Z"/>
+<use href="#plate-6-p" transform="translate(115.4 104.1) rotate(-141) scale(0.62 0.60)"/>
+<use href="#plate-6-p" transform="translate(117.3 99.2) rotate(5) scale(0.68 0.65)"/>
+<use href="#plate-6-p" transform="translate(119.4 94.5) rotate(-137) scale(0.74 0.69)"/>
+<use href="#plate-6-p" transform="translate(121.6 90.0) rotate(10) scale(0.79 0.73)"/>
+<use href="#plate-6-p" transform="translate(124.0 85.6) rotate(-132) scale(0.83 0.76)"/>
+<use href="#plate-6-p" transform="translate(127.3 80.3) rotate(15) scale(0.87 0.79)"/>
+<use href="#plate-6-p" transform="translate(130.1 76.3) rotate(-126) scale(0.90 0.81)"/>
+<use href="#plate-6-p" transform="translate(132.9 72.5) rotate(20) scale(0.92 0.83)"/>
+<use href="#plate-6-p" transform="translate(135.7 69.2) rotate(-121) scale(0.94 0.84)"/>
+<use href="#plate-6-p" transform="translate(138.5 66.2) rotate(27) scale(0.95 0.85)"/>
+<use href="#plate-6-p" transform="translate(142.0 62.9) rotate(-113) scale(0.95 0.85)"/>
+<use href="#plate-6-p" transform="translate(144.9 60.5) rotate(34) scale(0.95 0.85)"/>
+<use href="#plate-6-p" transform="translate(147.7 58.5) rotate(-107) scale(0.95 0.85)"/>
+<use href="#plate-6-p" transform="translate(150.3 56.8) rotate(41) scale(0.92 0.82)"/>
+<use href="#plate-6-p" transform="translate(153.0 55.3) rotate(-98) scale(0.92 0.83)"/>
+<use href="#plate-6-p" transform="translate(155.6 54.2) rotate(51) scale(0.82 0.75)"/>
+<use href="#plate-6-p" transform="translate(158.7 53.2) rotate(-87) scale(0.86 0.79)"/>
+<use href="#plate-6-p" transform="translate(161.0 52.7) rotate(63) scale(0.70 0.66)"/>
+<use href="#plate-6-p" transform="translate(163.2 52.5) rotate(-73) scale(0.79 0.73)"/>
+<use href="#plate-6-p" transform="translate(165.3 52.6) rotate(80) scale(0.57 0.57)"/>
+<use href="#plate-6-p" transform="translate(167.8 53.1) rotate(-55) scale(0.68 0.65)"/>
+</g>
+<g class="f" fill="#4f6f3a" filter="url(#plate-6-rough)" transform="translate(-4 4)">
+<path d="M88.6 38.4C94 38.6 97 42.8 96.6 47.8C96.2 53 92 56 87.4 55.6C82.4 55.2 79.6 51.4 80 46.8C80.4 41.6 84 38.2 88.6 38.4Z"/>
+</g>
+<g fill="none" stroke="#24211c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:calc(2.2px*var(--k,1))">
+<path class="d" data-order="1" pathLength="1" d="M-4 153.6C1 148.4 8 146 15 145.6C25 145.2 32 150 35.4 157.6"/>
+<path class="d" data-order="2" pathLength="1" d="M46.4 163.4C46.4 160.7 46.8 152.2 46.7 147.2C46.5 142.2 46.2 137.6 45.6 133.3C45.1 129.0 44.3 125.6 43.4 121.4C42.4 117.2 40.6 110.9 39.8 108.0C39.0 105.1 39.2 105.1 38.5 104.0C37.7 103.0 36.5 102.1 35.4 101.5C34.3 101.0 32.9 100.8 31.8 100.7C30.6 100.7 29.3 100.9 28.3 101.4C27.4 101.9 26.4 102.8 25.8 103.7C25.3 104.6 25.0 105.7 25.0 106.7C24.9 107.7 25.1 108.7 25.4 109.6C25.8 110.5 26.3 111.3 27.0 111.9C27.6 112.4 28.6 112.8 29.4 112.9C30.2 113.0 31.1 112.8 31.8 112.6C32.5 112.4 33.2 111.9 33.7 111.5C34.2 111.0 34.6 110.3 34.8 109.7C34.9 109.1 34.8 108.3 34.7 107.7C34.5 107.2 34.1 106.7 33.8 106.3C33.4 105.9 32.9 105.6 32.5 105.4C32.1 105.2 31.5 105.2 31.1 105.3C30.7 105.4 30.3 105.7 30.0 106.0C29.7 106.2 29.6 106.6 29.5 106.9C29.3 107.2 29.4 107.6 29.4 107.8"/>
+<path class="d" data-order="3" pathLength="1" d="M60.6 164.6C60.8 161.6 61.3 152.6 61.8 146.6C62.3 140.6 63.1 134.8 63.8 128.9C64.6 122.9 65.5 117.0 66.4 111.0C67.3 104.9 68.2 98.7 69.2 92.3C70.1 85.9 71.1 80.1 71.9 72.5C72.8 64.9 73.8 52.2 74.4 47.0C75.0 41.8 74.9 43.1 75.8 41.6C76.7 40.0 78.2 38.7 79.6 37.7C81.0 36.7 82.7 36.0 84.3 35.6C85.9 35.2 87.7 34.9 89.2 35.2C90.8 35.4 92.5 36.1 93.8 37.0C95.0 37.9 96.0 39.3 96.8 40.6C97.5 41.9 98.0 43.4 98.3 44.8C98.5 46.2 98.5 47.8 98.2 49.2C97.8 50.5 97.0 51.9 96.0 52.8C95.1 53.8 93.8 54.5 92.6 55.1C91.5 55.6 90.2 56.0 88.9 56.0C87.7 56.1 86.3 56.0 85.2 55.5C84.2 55.0 83.1 54.1 82.4 53.2C81.7 52.3 81.2 51.2 80.8 50.2C80.5 49.2 80.2 48.0 80.3 47.0C80.3 46.0 80.7 44.8 81.2 44.0C81.7 43.1 82.6 42.4 83.4 41.9C84.2 41.4 85.1 41.0 86.0 40.8C86.9 40.6 87.8 40.5 88.7 40.7C89.5 40.8 90.4 41.3 91.0 41.8C91.6 42.3 92.1 43.1 92.4 43.8C92.8 44.5 93.0 45.2 93.1 45.9C93.2 46.6 93.1 47.4 92.9 48.0C92.6 48.7 92.1 49.3 91.7 49.7C91.2 50.1 90.6 50.4 90.1 50.6C89.5 50.8 88.9 50.9 88.4 50.9C87.9 50.8 87.3 50.7 86.9 50.4C86.5 50.2 86.1 49.7 85.9 49.4C85.6 49.0 85.5 48.5 85.4 48.1C85.4 47.8 85.3 47.3 85.4 47.0C85.5 46.7 85.9 46.2 86.0 46.1"/>
+<path class="d" data-order="4" pathLength="1" d="M104.6 165.4C104.9 161.2 105.4 148.6 106.6 140.0C107.8 131.4 109.5 122.3 112.0 114.0C114.5 105.7 117.8 97.3 121.6 90.0C125.4 82.7 130.4 75.4 135.0 70.0C139.6 64.6 144.6 60.5 149.0 57.6C153.4 54.7 157.9 53.1 161.6 52.6C165.3 52.1 168.7 53.2 171.0 54.6C173.3 56.0 175.1 59.0 175.4 61.0C175.7 63.0 174.0 65.7 173.0 66.4C172.0 67.1 170.2 65.2 169.6 65.0"/>
+</g>
+<path class="d r" data-order="6" pathLength="1" fill="none" stroke="#c23a2c" stroke-width="2.6" stroke-linecap="round" style="stroke-width:calc(2.6px*var(--k,1))" d="M-4 168.4C30 165 72 163.6 110 165.6C132 166.8 150 169.2 163 172.8"/>
+</svg>

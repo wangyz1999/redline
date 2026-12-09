@@ -51,7 +51,7 @@
     </div>
     <figure class="plate" data-n="1" data-s="10">
       <div class="mat">
-        <div class="screen tall">
+        <div class="screen" style="--ar: 1200 / 862">
           <picture>
             <source srcset="media/plate-1-key.webp" media="(prefers-reduced-motion: reduce)">
             <img class="poster" src="media/plate-1.webp" width="1200" height="862" decoding="async" alt="A short essay on lichen in redline. In a terminal strip below, the writer asks: &quot;suggest edits to lichen.md, following redline rules&quot;. As the agent edits the file, its nine suggestions appear on the page one by one, struck in red and written in green, and its edit lines scroll past in the strip.">
@@ -154,20 +154,63 @@
     </figure>
   </section>
 
-  <section class="install col" id="install" aria-labelledby="s6">
+  <section class="scene col" id="page" data-side="l" aria-labelledby="s6">
+    <div class="row">
+      <p class="num" aria-hidden="true">VI</p>
+      <div class="txt">
+        <h2 id="s6"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M2.9 0.5C4.5 23 4.6 55 4.1 99.2 2.9 99.9 1.5 99.7 1.5 98.5 1.1 68 1.3 32 2 0.9 2.2 0 2.7 0 2.9 0.5Z"/></svg>Say how you read</h2>
+        <p>Ask your agent for larger type or no panels; it sets the page, with Undo, and leaves your choices alone.</p>
+      </div>
+      <aside class="note cmd"><code>redline ui set reading.size=20</code></aside>
+    </div>
+    <figure class="plate" data-n="6" data-s="10">
+      <div class="mat">
+        <div class="screen">
+          <picture>
+            <source srcset="media/plate-6-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-6.webp" width="1200" height="750" loading="lazy" decoding="async" alt="The lichen essay in redline. In a terminal strip below, the writer asks: &quot;make lichen.md calmer to read: larger type, no panels&quot;. The agent's commands appear. Both side panels close and the essay resets in larger EB Garamond, with a note naming the agent's changes and an Undo button. A question follows in the corner, &quot;Dark theme for evening reading?&quot;, with buttons Dark and Keep light; the writer chooses Keep light.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">VI.</span> Larger type, on request</figcaption>
+      <div class="art" data-art="plate-6" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="scene col" id="hands" data-side="r" aria-labelledby="s7">
+    <div class="row">
+      <p class="num" aria-hidden="true">VII</p>
+      <div class="txt">
+        <h2 id="s7"><svg class="bar" viewBox="0 0 6 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3.1 0.6C4.6 25 4.7 59 4 99.3 2.8 99.9 1.4 99.5 1.4 98.6 1.2 65 1.3 31 2.1 1 2.3 0 2.9 0 3.1 0.6Z"/></svg>Other hands</h2>
+        <p>Invite people and agents to view, comment, suggest or edit. Edits made at once, in different places, are merged.</p>
+      </div>
+      <aside class="note"><p>On networks you trust, or behind your own HTTPS.</p></aside>
+    </div>
+    <figure class="plate wide" data-n="7" data-s="12">
+      <div class="mat">
+        <div class="screen" style="--ar: 1920 / 750">
+          <picture>
+            <source srcset="media/plate-7-key.webp" media="(prefers-reduced-motion: reduce)">
+            <img class="poster" src="media/plate-7.webp" width="1920" height="750" loading="lazy" decoding="async" alt="The lichen paper, shared. Avatars for Tomas, Ruth and the agent codex sit in the top bar. Ruth highlights &quot;each carries its date&quot; and asks which date counts when a stone names several burials. Meanwhile Tomas, on his own machine, types the answer into the Method, and both edits land. From elsewhere, codex suggests naming the stone: sandstone or granite.">
+          </picture>
+        </div>
+      </div>
+      <figcaption><span class="cn">VII.</span> One file, four hands</figcaption>
+      <div class="art" data-art="plate-7" aria-hidden="true"></div>
+    </figure>
+  </section>
+
+  <section class="install col" id="install" aria-labelledby="s8">
     <div class="row">
       <div class="txt">
-        <h2 id="s6">Install</h2>
-        <p>Node 20 or later.</p>
-        <div class="code">
-<pre><code><span>git clone https://github.com/wangyz1999/redline &amp;&amp; cd redline
-</span><span>npm install &amp;&amp; npm run build &amp;&amp; npm link
-</span><span>redline skill --install    <span class="cm"># optional: the Claude Code skill</span>
-</span><span>redline draft.md</span></code></pre>
+        <h2 id="s8">Install</h2>
+        <p>Give this to your agent.</p>
+        <div class="code ask">
+          <p class="say">Can you set up https://github.com/<wbr>wangyz1999/redline for me?</p>
           <button class="copy" type="button" data-tip="Copy" aria-label="Copy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 6.9 15.6 6.6 15.9 16.2 7.1 16.4Z"/><path d="M12.6 4.4 12.4 3.6 4 3.8 4.3 13.3 5.1 13.3"/></svg></button>
           <span class="vh" role="status"></span>
         </div>
-        <p>Then ask your agent to suggest edits, following <code>redline rules</code>.</p>
+        <p class="hand"><a href="https://github.com/wangyz1999/redline#install">Or by hand</a></p>
       </div>
       <div class="art art-side" data-art="install" aria-hidden="true"></div>
     </div>
@@ -176,7 +219,7 @@
   <section class="closing col" aria-label="Closing">
     <div class="row">
       <div class="txt">
-        <p>Your document stays a file on your machine, every version kept. Shared, it opens only to those you invite.</p>
+        <p>Your document stays a file on your machine, every version kept.</p>
       </div>
       <aside class="note"><blockquote><p lang="la"><i>Delere licebit quod non edideris.</i></p><p>You may delete what you have not published.</p></blockquote><p class="by">Horace</p></aside>
     </div>

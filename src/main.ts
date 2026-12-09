@@ -17,7 +17,7 @@ copy();
 
 function copy() {
   const btn = document.querySelector<HTMLButtonElement>(".copy");
-  const code = document.querySelector(".code code");
+  const code = document.querySelector(".code .say");
   const status = document.querySelector(".code [role=status]");
   if (!btn || !code) return;
   let t = 0;

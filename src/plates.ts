@@ -56,11 +56,22 @@ function border(svg: SVGSVGElement, w: number, h: number, seed: number) {
 interface Clip {
   plate?: number;
   duration?: number;
+  aspect?: string; // "1200 / 750"
+  width?: number;
+  height?: number;
   files?: { mp4?: string; mobile?: string; webm?: string };
 }
 type Meta = { plates?: Clip[] } | null;
 
 const clip = (m: Meta, n: number): Clip => m?.plates?.find((c) => c.plate === n) ?? {};
+
+/** The clip's frame: the page reserves it, and one wider than about 2:1 leaves the column. */
+function frame(fig: HTMLElement, screen: HTMLElement, c: Clip) {
+  const [w, h] = c.aspect?.split("/").map(Number) ?? [c.width, c.height];
+  if (!(w! > 0 && h! > 0)) return;
+  screen.style.setProperty("--ar", `${w} / ${h}`);
+  fig.classList.toggle("wide", w! / h! > 1.9);
+}
 
 /* ---------- playback ---------- */
 
@@ -200,6 +211,7 @@ export function plates(): void {
 
     const p: Plate = { fig, n, thr: n === 1 ? 0.5 : 0.65, poster, v, ratio: 0, plays: 0, held: false, left: 0, ready: false };
     list.push(p);
+    meta.then((m) => frame(fig, screen, clip(m, n)));
 
     const pp = button("pp", "Play", '<svg class="i-play" aria-hidden="true" viewBox="0 0 14 14"><path d="M3.4 1.8C3 1.6 2.7 1.9 2.7 2.3L2.9 11.8C2.9 12.3 3.3 12.5 3.7 12.3L11.7 7.5C12.1 7.2 12.1 6.8 11.7 6.5Z"/></svg><svg class="i-pause" aria-hidden="true" viewBox="0 0 14 14"><path d="M3.2 2.1 5.7 2 5.8 12 3.3 12.1ZM8.3 2 10.8 2.1 10.7 12.1 8.2 11.9Z"/></svg><span class="pl"></span>');
     pp.onclick = () => {

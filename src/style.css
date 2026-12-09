@@ -14,8 +14,8 @@
   --w: 1104px; /* middle column */
   --mat: 14px;
   --gap: 18vh; /* between scenes */
-  /* margin art: over the mat by its width, ending 10px short of the screen's edge */
-  --aw: min(200px, max(var(--g), (100vw - var(--w)) / 2) + 4px);
+  /* margin art: the outer margin beside a plate, never over it */
+  --aw: min(200px, max(var(--g), (100vw - var(--w)) / 2));
   color-scheme: light;
 }
 
@@ -43,7 +43,7 @@ body {
 
 ::selection { background: #ecdcae; color: var(--ink); }
 
-p, h1, h2, figure, blockquote, pre { margin: 0; }
+p, h1, h2, figure, blockquote { margin: 0; }
 
 a {
   color: var(--moss);
@@ -180,7 +180,7 @@ h1 svg {
 /* room kept for a piece still on its way, so nothing below it moves when it lands */
 .art-hero:empty { aspect-ratio: 660 / 520; }
 .plate .art:empty { aspect-ratio: 180 / 190; }
-.art-side:empty { aspect-ratio: 9 / 5; }
+.art-side:empty { aspect-ratio: 180 / 78; }
 .art .d { stroke-dasharray: 1 2; }
 .pre .d { stroke-dashoffset: 1.02; }
 .pre .f { opacity: 0; }
@@ -235,6 +235,11 @@ h1 svg {
   letter-spacing: 0.09em;
 }
 
+.cmd code {
+  font: 450 14px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
 .keys {
   display: flex;
   gap: 8px;
@@ -264,6 +269,7 @@ kbd {
 
 .mat {
   position: relative;
+  z-index: 1; /* above its art, always */
   padding: var(--mat);
   background: var(--sheet);
   outline: 1.5px solid var(--ink);
@@ -286,11 +292,10 @@ kbd {
 
 .screen {
   position: relative;
-  aspect-ratio: 1200 / 750;
+  aspect-ratio: var(--ar, 1200 / 750); /* the clip's own, from media.json */
   overflow: hidden;
   background: var(--sheet);
 }
-.screen.tall { aspect-ratio: 1200 / 862; }
 
 .screen img,
 .screen video {
@@ -321,16 +326,37 @@ figcaption {
   letter-spacing: 0.1em;
 }
 
-/* margin art: beside the lower third of the plate, overlapping the mat by at most its width */
+/* margin art: beside the lower third of the plate, behind it and clear of it */
 .plate .art {
   position: absolute;
+  z-index: 0;
   bottom: calc(14px + 22px);
   width: var(--aw);
   pointer-events: none;
 }
-/* clipped on the plate's side: a stroke may reach over the mat, never the video */
-[data-side="r"] .plate .art { left: calc(100% - var(--mat)); clip-path: inset(-999px -999px -999px 0); }
-[data-side="l"] .plate .art { right: calc(100% - var(--mat)); clip-path: inset(-999px 0 -999px -999px); }
+/* clipped at the plate's edge: a stroke that runs toward the plate stops there */
+[data-side="r"] .plate .art { left: 100%; clip-path: inset(-999px -999px -999px 0); }
+[data-side="l"] .plate .art { right: 100%; clip-path: inset(-999px 0 -999px -999px); }
+
+/* a plate wider than about 2:1 leaves the column, centred; its art moves beside the caption */
+.plate.wide {
+  --bw: min(1328px, 100vw - 112px);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: var(--bw);
+  margin-inline: calc(50% - var(--bw) / 2);
+}
+.wide .mat { grid-column: 1 / -1; }
+.wide figcaption { grid-column: 1; }
+[data-side] .plate.wide .art {
+  position: relative;
+  inset: auto;
+  grid-column: 2;
+  grid-row: 2;
+  width: 180px;
+  margin: 8px 6px 0 0;
+  clip-path: inset(0 -999px -999px -999px); /* nothing above its top, which is below the mat */
+}
 
 /* ---------- playback controls ---------- */
 
@@ -425,25 +451,26 @@ figcaption {
   background: var(--sheet);
 }
 
-/* a command too long for the line wraps under itself, clear of the copy button */
-pre {
-  overflow-x: auto;
-  padding: 22px 68px 22px 26px;
-  font: 400 16px/1.8 var(--mono);
-  white-space: pre-wrap;
-  tab-size: 4;
+/* the sentence to paste, in the text face, clear of the copy button */
+.say {
+  padding: 20px 66px 20px 26px;
+  font-size: 21px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
 }
-pre code > span { display: block; padding-left: 2ch; text-indent: -2ch; }
+.hand { font-size: 16px; }
+.hand a { color: var(--tint); }
+.hand a:hover { color: var(--moss); }
+
 code { font-family: var(--mono); font-size: 0.85em; }
-/* no programming ligatures: `://` and `&&` read as typed */
-pre, code { font-variant-ligatures: none; }
-pre code { font-size: inherit; }
-.cm { color: var(--tint); white-space: nowrap; }
+/* no programming ligatures: `://` reads as typed */
+code { font-variant-ligatures: none; }
 
 .copy {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 50%;
+  right: 14px;
+  translate: 0 -50%;
   display: none;
   width: 34px;
   height: 34px;
@@ -482,7 +509,7 @@ pre code { font-size: inherit; }
 }
 
 .art-close { width: min(100%, 240px); }
-.art-close:empty { aspect-ratio: 180 / 190; }
+.art-close:empty { aspect-ratio: 180 / 158; }
 
 .foot {
   display: flex;
@@ -542,12 +569,12 @@ pre code { font-size: inherit; }
 
   h1 .tl { font-size: clamp(44px, 3.4vw + 16px, 60px); }
   h2 { font-size: 36px; }
-  pre { font-size: 15px; padding-right: 60px; }
   .hero-text { width: 60%; }
   .art-hero { left: 60%; }
   .bar { left: -19px; width: 4px; }
+  .say { font-size: 19px; }
 
-  /* one piece, at the plate's bottom-right corner, over the mat and into the gap */
+  /* one piece, under the plate's bottom-right corner, beside the caption */
   .plate {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -561,10 +588,12 @@ pre code { font-size: inherit; }
     grid-column: 2;
     grid-row: 2;
     width: 140px;
-    margin-top: calc(-1 * var(--mat));
+    margin-top: 8px;
     margin-right: 6px;
     clip-path: inset(0 -999px -999px -999px);
   }
+  .plate.wide { --bw: min(1240px, 100vw - 32px); }
+  [data-side] .plate.wide .art { width: 140px; }
 }
 
 @media (max-width: 1023px) {
@@ -608,22 +637,24 @@ pre code { font-size: inherit; }
   .note { margin: 20px 0 0 1.5em; }
   .keys { margin: 20px 0 0 1.5em; }
 
-  .plate {
+  .plate,
+  .plate.wide {
+    width: auto;
     margin: 32px calc(-1 * var(--g)) 0;
   }
   .mat { padding: 10px; }
   figcaption { padding-left: var(--g); }
   .plate .art,
-  [data-side] .plate .art {
+  [data-side] .plate .art,
+  [data-side] .plate.wide .art {
     width: 120px;
-    margin-top: -10px;
+    margin-top: 6px;
     margin-right: var(--g);
   }
 
-  pre { padding: 16px 52px 16px 18px; font-size: 13.5px; line-height: 1.65; }
-  pre code > span + span { margin-top: 0.35em; }
+  .say { padding: 16px 54px 16px 18px; font-size: 18px; }
   .code { margin-inline: calc(-1 * var(--g)); max-width: none; width: auto; }
-  .copy { top: 8px; right: 8px; }
+  .copy { right: 8px; }
   .install .art-side { width: 160px; margin: 8px 0 0 auto; }
 
   .sign .name { font-size: 28px; }

@@ -6,12 +6,15 @@ const urls = import.meta.glob<string>("./art/*.svg", { query: "?url", import: "d
 
 const cache = new WeakMap<HTMLElement, Promise<SVGSVGElement | null>>();
 
-// --k thickens the ink when a piece is drawn small, so a line stays about 2px on screen
+/** Whether a piece exists for this name. */
+export const has = (name?: string) => !!name && `./art/${name}.svg` in urls;
+
+// --k (viewBox width / drawn width, 1 to 1.4) keeps the line weight when a piece is drawn small
 const ink = new ResizeObserver((es) => {
   for (const e of es) {
     const svg = e.target as SVGSVGElement;
-    const scale = e.contentRect.width / (svg.viewBox.baseVal?.width || e.contentRect.width || 1);
-    if (scale) svg.style.setProperty("--k", Math.min(1.8, Math.max(1, 0.95 / scale)).toFixed(2));
+    const w = e.contentRect.width;
+    if (w) svg.style.setProperty("--k", Math.min(1.4, Math.max(1, (svg.viewBox.baseVal?.width || w) / w)).toFixed(2));
   }
 });
 

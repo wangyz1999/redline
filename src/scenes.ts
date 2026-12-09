@@ -2,7 +2,7 @@
 // the plate (its border draws on) and the margin art as each comes into sight, so nothing moves
 // before the reader reaches it. Whatever is on screen at load enters at once.
 
-import { draw, load } from "./art";
+import { draw, has, load } from "./art";
 
 export function scenes(motion: boolean): void {
   const enter = (el: Element) => {
@@ -38,6 +38,10 @@ export function scenes(motion: boolean): void {
 
   const now: Element[] = [];
   for (const el of document.querySelectorAll<HTMLElement>("main .row, .plate, .art")) {
+    if (el.matches(".art") && !has(el.dataset.art)) {
+      el.remove(); // no drawing for this slot: no gap either
+      continue;
+    }
     if (el.dataset.art) soon.observe(el);
     if (el.classList.contains("art-hero") || el.getBoundingClientRect().top < innerHeight) now.push(el);
     else (el.classList.contains("row") ? rows : rest).observe(el);
