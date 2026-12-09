@@ -52,6 +52,14 @@ A lichen is {~~a kind of plant~>not a plant but a partnership~~}: a fungus and a
 
 ## Install
 
+Give this to your agent:
+
+```
+Can you set up https://github.com/wangyz1999/redline for me?
+```
+
+Or by hand:
+
 ```bash
 git clone https://github.com/wangyz1999/redline && cd redline
 npm install
