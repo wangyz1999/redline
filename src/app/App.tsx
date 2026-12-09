@@ -209,13 +209,13 @@ export function App() {
   // ---- events from the controller
   useEffect(() => {
     const offs = [
-      controller.on("remote", ({ summary }) => {
-        const who = summary.authors.length ? summary.authors.map((a) => `@${a}`).join(", ") : "The agent";
+      controller.on("remote", ({ summary, by }) => {
+        const who = by ? `@${by}` : summary.authors.length ? summary.authors.map((a) => `@${a}`).join(", ") : "The agent";
         const what = describeSummary(summary);
         toast({
           tone: "agent",
-          title: what ? `${who} updated the file` : "The file changed on disk",
-          body: what || "Edited outside redline",
+          title: what ? `${who} updated the file` : by ? `${who} edited the file` : "The file changed on disk",
+          body: what || (by ? undefined : "Edited outside redline"),
           actions: summary.newSuggestions || summary.newComments || summary.newReplies ? [{ label: "Review", run: () => showPanelRight("review") }] : undefined,
           timeout: 7000,
           key: "remote",

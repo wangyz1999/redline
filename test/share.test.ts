@@ -225,6 +225,58 @@ describe("what happened, and who wrote it", () => {
     expect(got.events.map((e: any) => e.event.type)).toEqual(["commented"]);
     expect(got.events[0].by).toBe("claude");
   });
+
+  it("tells the other pages who saved a change, and nobody for an edit outside redline", async () => {
+    // the host's page listens to the file
+    const docs: any[] = [];
+    let seen: (() => void) | null = null;
+    const req = request({ host: "127.0.0.1", port: PORT, path: `/api/events?path=${encodeURIComponent(doc)}&client=hostpage`, headers: { host: `127.0.0.1:${PORT}` } }, (res) => {
+      let buf = "";
+      res.on("data", (c) => {
+        buf += c;
+        let at: number;
+        while ((at = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, at);
+          buf = buf.slice(at + 2);
+          if (!block.startsWith("event: doc\n")) continue;
+          docs.push(JSON.parse(block.slice(block.indexOf("data: ") + 6)));
+          seen?.();
+        }
+      });
+    });
+    req.end();
+    const next = (n: number) =>
+      new Promise<any>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`no doc event ${n}`)), 5000);
+        const check = () => {
+          if (docs.length < n) return;
+          clearTimeout(t);
+          seen = null;
+          resolve(docs[n - 1]);
+        };
+        seen = check;
+        check();
+      });
+    try {
+      expect((await next(1)).by).toBeUndefined(); // the text at connect: nobody to name
+      const bob = as(tokens.bob);
+      const d = await read(bob);
+      expect((await put(bob, d.text.replace("move slowly", "move very slowly"), d.version)).status).toBe(200);
+      expect(await next(2)).toMatchObject({ by: "bob" });
+      // an agent's save says so
+      const h = (await host("GET", `/api/doc?path=${encodeURIComponent(doc)}`)).body;
+      expect((await host("PUT", `/api/doc?path=${encodeURIComponent(doc)}`, { text: h.text.replace("very slowly", "slowly"), baseVersion: h.version, by: "codex", agent: true })).status).toBe(200);
+      expect(await next(3)).toMatchObject({ by: "codex", agent: true });
+      // written straight to the file: an edit outside redline
+      const now = (await host("GET", `/api/doc?path=${encodeURIComponent(doc)}`)).body.text as string;
+      writeFileSync(doc, now.replace("move slowly", "move slowly and steadily"));
+      const outside = await next(4);
+      expect(outside.by).toBeNull();
+      expect(outside.text).toContain("slowly and steadily");
+    } finally {
+      req.destroy();
+    }
+  });
 });
 
 describe("personal views", () => {

@@ -112,7 +112,8 @@ export interface DocSnapshot {
 export type FormatName = InlineFormat | LineFormat | "link" | "color" | "codeblock" | "mathblock" | "hr" | "table";
 
 type Events = {
-  remote: { summary: RemoteSummary; prev: string; next: string };
+  /** `by`: who saved it through redline (a participant); null when it was edited outside redline. */
+  remote: { summary: RemoteSummary; prev: string; next: string; by: string | null };
   prompt: { kind: "link" | "comment"; view: EditorView };
   openThread: { id: number };
   openBudget: Record<string, never>;
@@ -176,6 +177,8 @@ export class Controller implements EditorHost {
   private again = false;
   /** Another page saved while this one's save was in flight. */
   private behind = false;
+  /** Who wrote the changes that arrived during a save (null: one of them came from outside redline). */
+  private behindBy: string | null = null;
   private freshTimer: ReturnType<typeof setTimeout> | null = null;
   private savedTimer: ReturnType<typeof setTimeout> | null = null;
   private openSeq = 0;
@@ -972,6 +975,7 @@ export class Controller implements EditorHost {
     }
     if (this.inflight) {
       // which came first is not known yet: read the file again once the save is answered
+      this.behindBy = this.behind && this.behindBy === null ? null : (doc.by ?? null);
       this.behind = true;
       return;
     }
@@ -993,9 +997,11 @@ export class Controller implements EditorHost {
     if (shown !== doc.text) this.requestSave("edit");
     else this.set({ status: "live", dirty: false, conflict: null });
     const summary = summarizeRemote(prev, doc.text, this.lang);
+    // a participant's save names them; only a write nobody can name is an outside edit
+    const by = doc.by ?? null;
     this.pulse(summary.fresh);
-    this.emit("remote", { summary, prev, next: doc.text });
-    if (originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
+    this.emit("remote", { summary, prev, next: doc.text, by });
+    if (by === null && originalText(prev, this.lang) !== originalText(doc.text, this.lang)) this.set({ outside: { prev, next: doc.text, at: Date.now() } });
     forgetImages();
     this.refreshProject(800);
   }
@@ -1099,7 +1105,8 @@ export class Controller implements EditorHost {
       this.inflight = false;
       if (this.behind && path === this.snap.path) {
         this.behind = false;
-        void api.doc(path).then((d) => this.onRemote(d), () => undefined);
+        const by = this.behindBy;
+        void api.doc(path).then((d) => this.onRemote({ ...d, by }), () => undefined);
       }
       if (this.again || (this.pendingReason && this.text !== this.savedText)) {
         this.again = false;

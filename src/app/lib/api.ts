@@ -11,6 +11,10 @@ export interface Doc {
   format?: string;
   /** A Word file: where its working copy is, the view of the .docx last read or written, and whether Word changed it since. */
   docx?: DocxInfo;
+  /** On the event stream: who saved this version through redline; null for an edit outside it (unknown when absent). */
+  by?: string | null;
+  /** That save was an agent's. */
+  agent?: boolean;
 }
 
 export interface DocxInfo {
