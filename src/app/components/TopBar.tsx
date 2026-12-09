@@ -32,13 +32,19 @@ function profileTip(p: NonNullable<UiState["profile"]>): string {
   return p.how === "detected" && p.reasons.length ? `${how}: ${p.reasons.join("; ")}` : how;
 }
 
+/** The sprig: a vermilion stroke (what is cut) with a moss leaf rising from it (what grows). */
 export function Logo() {
   return (
     <span className="inline-flex items-center gap-2 select-none" aria-label="redline">
-      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill="var(--fg)" />
-        <rect x="7" y="11" width="18" height="3.2" rx="1.6" fill="#e5484d" />
-        <rect x="7" y="18" width="12" height="3.2" rx="1.6" fill="#3fb950" />
+      <svg width="20" height="20" viewBox="2.9 2.8 57.6 57.6" aria-hidden>
+        <path
+          className="fill-[#4f6f3a] dark:fill-[#93b276]"
+          d="M28.4 47.9C21.4 34.9 28.8 15.9 56.7 6.5 60.6 23.5 53 41.2 32.6 47.8Z"
+        />
+        <path
+          className="fill-[#c23a2c] dark:fill-[#e2624f]"
+          d="M7.4 47.2C22.8 46.4 40.4 44.4 56.4 41.9 59.8 41.4 60.6 47.6 57.2 48.3 40.8 51.4 23.4 54.8 8 56.6 3 57.2 2.4 47.4 7.4 47.2Z"
+        />
       </svg>
       <span className="text-[14px] font-semibold tracking-[-0.01em]">redline</span>
     </span>

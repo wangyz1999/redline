@@ -1,18 +1,41 @@
-# redline
+<p align="center">
+  <a href="https://wangyz1999.github.io/redline/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+      <img src=".github/assets/logo-light.svg" width="300" alt="redline">
+    </picture>
+  </a>
+</p>
 
-Review an AI agent's suggested edits to a markdown, LaTeX, Typst or Word file, the way you
+<p align="center"><em>Your agent suggests. You decide.</em></p>
+
+<p align="center">
+  <a href="https://wangyz1999.github.io/redline/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="agent/RULES.md">Rules for agents</a> ·
+  <a href="#commands">Commands</a>
+</p>
+
+<p align="center">
+  <a href="https://wangyz1999.github.io/redline/"><img src="https://wangyz1999.github.io/redline/media/readme.gif" width="860"
+     alt="An agent is asked to suggest edits to a short essay on lichen. As it edits the file, the suggestions appear in redline: deletions struck in red, insertions in green, notes beside them."></a>
+</p>
+
+Review an AI agent's suggested edits to a markdown, LaTeX, Typst or Word file the way you
 review tracked changes in a docs app, while the file stays plain text on disk.
 
-You ask your agent (Claude Code, Codex, ...) to suggest edits. It writes them into the file as
-**CriticMarkup**. redline shows the file live in the browser, rendered, with every suggestion
-marked: deletions struck in red, insertions in green. You accept or reject each one, select
-text and comment on it, and the agent reads your comments and replies in the file on its next
-turn. It works for notes, docs, blog posts and LaTeX papers alike; when a piece has a length
-limit, words or characters per section are counted as you go.
+Your agent (Claude Code, Codex, ...) writes its suggestions into the file as **CriticMarkup**.
+redline shows the file live in the browser, rendered, with every suggestion marked: deletions
+struck in red, insertions in green. Accept or reject each one, select text to comment on it,
+and the agent replies in the file on its next turn. It suits notes, docs, blog posts and LaTeX
+papers alike, and when a piece has a word or character limit, each section is counted as you
+go. There is no plugin, no MCP and no cloud: the file is the only shared state, and Git keeps
+working.
 
 ```
-The site now builds in {~~about three minutes~>48 seconds~~}{>>@claude: Lead with the number.<<}
-{==even when one page changed==}{>>@human: Still true with the watcher?<<}{>>@claude: Only for full builds.<<}
+It has been growing there {~~very slowly since time immemorial~>a millimeter a year~~}{>>@claude: A measure in place of a stock phrase.<<}.
+A lichen is {~~a kind of plant~>not a plant but a partnership~~}: a fungus and an alga.
+{==For years I walked past the wall without looking.==}{>>@human: Too plain?<<}{>>@claude: Plain suits it; it sets up "Now I stop."<<}
 ```
 
 ## Why it works this way
@@ -37,7 +60,7 @@ npm link              # puts `redline` on your PATH
 redline skill --install   # optional: the Claude Code skill, into ~/.claude/skills/redline
 ```
 
-Node 20 or later.
+Node 20 or later. For agents other than Claude Code, point them at `redline rules`.
 
 ## Use
 
@@ -53,13 +76,12 @@ In the page:
 - **The document is the editor.** Type straight into the rendered text; markdown syntax only
   appears around the spot you are editing, and suggestion markup never does. `/` on an empty
   line inserts headings, lists, tables, math, dividers.
-- **Review** feed: every suggestion and comment thread in document order. Accept or reject a
+- **Review**: every suggestion and comment thread in document order. Accept or reject a
   suggestion, resolve a comment, reply to either.
-- **Select text** in the document to comment on it or format it.
-- **Editing / Suggesting** modes. In Suggesting mode everything you type becomes a suggestion
-  too, attributed to you.
-- **Budget**: clean characters (all accepted) and original characters (all rejected), per
-  section, against a limit. Copy a section's counted text straight into a form.
+- **Comment**: select text in the document to comment on it or format it.
+- **Suggesting mode**: everything you type becomes a suggestion too, attributed to you
+  (Editing / Suggesting in the top bar).
+- **Budget**: words or characters per section against a limit (see [Budgets](#budgets)).
 - **Outline**, collapsible headings, tables you can edit in place, math (KaTeX), light and dark
   themes, a choice of reading fonts.
 - **History** of every version (opened, changed by the agent, decided by you) with compare and
@@ -78,7 +100,28 @@ In the page:
 | `Ctrl+Shift+P` | command palette: commands, settings, profiles |
 | `?` | help |
 
-### LaTeX papers
+## Budgets
+
+Put the settings in the file, so the page and the agent count the same way:
+
+```markdown
+<!-- redline: limit=5000 eol=crlf sections=h1 -->
+```
+
+Every `# ` heading then starts a section counted on its own (heading excluded). `eol=crlf`
+counts each line break as two characters, as many web forms do. `unit=words` counts words
+instead.
+
+The count is of the clean text: every open suggestion as if accepted, so it falls as the
+agent's cuts arrive and rises again if you reject one. Beside it, the difference from the
+original (every suggestion rejected). Copy a section's counted text straight into a form.
+
+Add `compact=safe` (or `max`) and the budget counts, and Copy gives, the same document in fewer
+characters that renders identically: minimal table pipes, no trailing spaces or repeated blank
+lines, paragraphs on one line when line breaks count double, and more
+(`redline count FILE --compact max`). The file itself stays as written.
+
+## LaTeX papers
 
 Open a `.tex` file the same way (`redline paper/main.tex`). The suggestions go in the `.tex`
 itself, and the page draws it as the paper prints it, with no conversion and nothing to
@@ -109,7 +152,7 @@ link to their line. It needs a TeX installation; the rest of redline does not.
 Budgets count the words or characters of the printed text, the abstract and each section on
 its own: `% redline: limit=250 unit=words sections=h1`.
 
-### Other formats
+## Other formats
 
 Typst (`.typ`), MDX, Quarto (`.qmd`), R Markdown (`.Rmd`) and plain text (`.txt`) open like
 markdown, each with its own preview and settings comment (`// redline:` in Typst,
@@ -120,7 +163,15 @@ A **Word file** (`.docx`) is reviewed through a markdown view of its text, kept 
 accepted text in and keeps Word's styles. **Export with changes** gives Word users a copy with
 the suggestions as tracked changes and the threads as comments.
 
-### The page and your agent
+### Blog posts
+
+Markdown with YAML front matter (a Medium, Substack or static-site post) shows the front
+matter as a card, and images by relative path. Paste or drop an image into the page and it is
+saved in `images/` next to the file. **Export → Copy as rich text** puts the post on the
+clipboard formatted, suggestions accepted, front matter and comments left out, images
+embedded, ready to paste into Medium.
+
+## The page and your agent
 
 The page picks a **profile** for what you are writing (note, blog post, paper, rebuttal, form,
 CV, notebook, Word) from the format, front matter, settings comment, document class and
@@ -139,7 +190,7 @@ edited by hand as well as by the CLI; the page follows live. An **extension** (`
 new`) adds panels and commands; it runs only once you turn it on, and again only after you
 agree to each change (`redline ext docs`).
 
-### Reviewing with others
+## Reviewing with others
 
 Most of the time it is you and your agent, and nothing below changes that. When a draft needs
 more people, **Share** (top bar, or `redline share FILE`) lets the people and agents you invite
@@ -173,31 +224,7 @@ links. Share on networks you trust, or put HTTPS in front: `redline share FILE -
 and a tunnel or reverse proxy you run (an SSH forward, a tailnet's HTTPS), passing its address
 with `--url https://...` so the links use it. Stop with `redline unshare FILE`.
 
-### Blog posts
-
-Markdown with YAML front matter (a Medium, Substack or static-site post) shows the front
-matter as a card, and images by relative path. Paste or drop an image into the page and it is
-saved in `images/` next to the file. **Export → Copy as rich text** puts the post on the
-clipboard formatted, suggestions accepted, front matter and comments left out, images
-embedded, ready to paste into Medium.
-
-### Budgets
-
-Put the settings in the file, so the page and the agent count the same way:
-
-```markdown
-<!-- redline: limit=5000 eol=crlf sections=h1 -->
-```
-
-Every `# ` heading then starts a section counted on its own (heading excluded). `eol=crlf`
-counts each line break as two characters, as many web forms do.
-
-Add `compact=safe` (or `max`) and the budget counts, and Copy gives, the same document in fewer
-characters that renders identically: minimal table pipes, no trailing spaces or repeated blank
-lines, paragraphs on one line when line breaks count double, and more
-(`redline count FILE --compact max`). The file itself stays as written.
-
-### Commands
+## Commands
 
 | Command | What it does |
 |---|---|
@@ -245,3 +272,7 @@ verbatim environments).
 
 See [AGENTS.md](AGENTS.md). `npm run dev` serves the page with the API on port 5174;
 `npm test` runs the core tests.
+
+The website lives on the separate `site` branch (no shared history with `main`), so a clone
+of `main` holds only the product; `git clone --single-branch` skips the site's history too.
+Pushing to `site` publishes it to GitHub Pages.
