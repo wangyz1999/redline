@@ -173,17 +173,19 @@ export function TopBar({
   if (hasPdf(format) && !guest) views.push({ v: "pdf", label: "PDF", icon: I.pdf, tip: "The document beside its compiled PDF (read-only)" });
   const current = settings.view === "pdf" && !hasPdf(format) ? "document" : settings.view;
   return (
-    <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-bg px-2.5">
+    <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-bg px-2.5 max-[1279px]:gap-1.5">
       <IconButton icon={I.bars} label="Toggle the left panel" kbd={`${MOD}+Shift+B`} onClick={onToggleLeft} tipSide="bottom" />
       <div className="ml-0.5 mr-1.5">
         <Logo />
       </div>
       {doc.path && (
         <>
-          <span className="h-5 w-px bg-line" />
+          <span className="h-5 w-px flex-none bg-line" />
           <button
             type="button"
-            className="rl-btn max-w-[280px] min-w-0 px-2"
+            className="rl-btn max-w-[280px] px-2"
+            // it gives way after the people here, and keeps about twelve characters of the name
+            style={{ minWidth: doc.name.length > 12 ? "calc(7em + 56px)" : "max-content" }}
             data-tip={doc.path}
             data-tip-side="bottom"
             aria-label={`File ${doc.path}`}
@@ -210,7 +212,7 @@ export function TopBar({
           )}
         </>
       )}
-      <div className="flex flex-1 justify-center px-2">
+      <div className="flex flex-1 justify-center">
         {doc.path && (!guest || guest.owner || guest.role === "edit") && <ModeSwitch mode={settings.mode} onChange={(mode) => set({ mode })} compact={window.innerWidth < 960} />}
         {doc.path && guest && !guest.owner && guest.role !== "edit" && (
           <span
@@ -248,7 +250,7 @@ export function TopBar({
           </button>
         </div>
       )}
-      {doc.path && <span className="mx-1 h-5 w-px bg-line" />}
+      {doc.path && <span className="mx-1 h-5 w-px flex-none bg-line" />}
       {doc.path && (
         <div className="rl-seg" role="group" aria-label="View">
           {views.map((o) => (
