@@ -1,0 +1,8 @@
+/* night: lamplight on dark paper, warm and low */
+body { --paper: #1a140e; --fg: #ead8b2; --accent: #e9a24a; --ins: #e9c46a; --del: #d9826a; }
+.cm-lp-h1 { font-weight: 400; font-style: italic; color: var(--accent); }
+body { --bg: #120e0a; --panel: #16110c; --surface: #211a12; --raised: #261e15; --fg-muted: #b09c78; --fg-subtle: #7d6c51; }
+body { --line: #2d2418; --line-strong: #3d3121; --accent-fg: #1a1206; --hover: #e9a24a14; --note: #e9a24a; --note-bg: #e9a24a1f; }
+body { --del-bg: #d9826a17; --del-line: #d9826a99; --ins-bg: #e9c46a17; --ins-line: #e9c46a99; --reading-lh: 1.85; }
+.rl-docview .cm-editor { background: radial-gradient(ellipse 75% 65% at 42% 28%, #2b2013 0%, var(--paper) 72%); }
+.rl-docview .cm-content { text-shadow: 0 0 22px #e9a24a26; }

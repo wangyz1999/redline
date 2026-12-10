@@ -58,6 +58,7 @@ export default {
   key: 11000, // three avatars, the answered thread, both hands in the Method
   endStill: 600,
   strip: true,
+  gif: { width: 720, file: "readme-hands.gif" },
   caption: "VII. One file, four hands",
   alt: 'The lichen paper, shared. Avatars for Tomas, Ruth and the agent codex sit in the top bar. Ruth highlights "each carries its date" and asks which date counts when a stone names several burials. Meanwhile Tomas, on his own machine, types the answer into the Method, and both edits land. From elsewhere, codex suggests naming the stone: sandstone or granite.',
   async record(env) {

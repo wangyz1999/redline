@@ -1,0 +1,8 @@
+{
+  "id": "word-cloud",
+  "name": "Word cloud",
+  "version": "0.1.0",
+  "description": "The words this text leans on, sized by how often they come back.",
+  "main": "index.js",
+  "style": "style.css"
+}

@@ -1,0 +1,12 @@
+/* typewriter: one face, double spaced, a black and red ribbon */
+body { --reading-font: "JetBrains Mono Variable"; --ui-font: "JetBrains Mono Variable"; --reading-lh: 2; }
+body { --del: #a8281d; --ins: #a8281d; --del-bg: none; --ins-bg: none; --paper: #fbf8ef; }
+body { --reading-size: 15px; --measure: 66; --del-line: #a8281d; --ins-line: #a8281d; }
+body { --bg: #d6cfbf; --panel: #e4ddcc; --surface: #fdfaf2; --raised: #fdfaf2; --fg: #26231e; --fg-muted: #5b554a; --fg-subtle: #8a8170; }
+body { --line: #cdc3ad; --line-strong: #b4a98f; --accent: #a8281d; --hover: #26231e0f; --note: #26231e; --note-bg: #ebe4d2; --suggest: #26231e; --suggest-bg: #ebe4d2; }
+.rl-docview .cm-editor { background: var(--bg); }
+.rl-docview .cm-content { background: var(--paper); margin: 30px auto 0; padding: 64px 72px 42vh; box-shadow: 0 1px 2px #0002, 0 18px 40px -16px #0005; }
+.cm-lp-h1 { font-size: 1em; text-transform: uppercase; letter-spacing: 0.2em; text-align: center; text-decoration: underline 1px; text-underline-offset: 0.4em; }
+.cm-lp-del { text-decoration-thickness: 1.5px; }
+.cm-lp-bar::before { width: 1px; left: -24px; background: var(--accent) !important; }
+.rl-card, .rl-btn, .rl-seg, .rl-seg > button, .rl-badge, .rl-chip, .rl-toast { border-radius: 0 !important; box-shadow: none !important; }

@@ -1,0 +1,14 @@
+/* broadsheet: a front page, three columns under a masthead, a drop cap */
+.cm-content { column-count: 3; column-gap: 30px; text-align: justify; }
+.cm-lp-h1 { column-span: all; font: 900 3.6em/1 "Fraunces Variable", serif; text-align: center; }
+body { --reading-font: "Newsreader Variable", Georgia, serif; --ui-font: "Newsreader Variable", Georgia, serif; }
+body { --reading-size: 15.5px; --reading-lh: 1.42; --measure: 200; }
+body { --bg: #e9e2d2; --panel: #ebe5d6; --paper: #f3eee1; --surface: #f8f4ea; --raised: #f8f4ea; --fg: #141210; --fg-muted: #4a443b; }
+body { --line: #cdc2ab; --line-strong: #a99d83; --accent: #141210; --accent-fg: #f3eee1; }
+body { --del: #9b1c1c; --del-bg: transparent; --del-line: #9b1c1c; --ins: #1d5a2c; --ins-bg: transparent; --ins-line: #1d5a2c; }
+.rl-docview .cm-content { column-rule: 1px solid #bfb398; hyphens: auto; padding: 34px 44px 42vh; }
+.cm-lp-h1 { letter-spacing: -0.025em; padding: 0 0 18px !important; margin-bottom: 16px; border-bottom: 1px solid var(--fg); }
+.cm-lp-h1::before { content: "The Saturday Essay  ·  Natural History  ·  One Penny"; display: block; margin-bottom: 16px; padding: 7px 0 6px; border-top: 3px double var(--fg); border-bottom: 1px solid var(--fg); font: 600 11px/1.2 "Newsreader Variable", serif; letter-spacing: 0.22em; text-transform: uppercase; }
+.cm-lp-h1 + .cm-lp-blank + .cm-line::first-letter { float: left; font-family: "Fraunces Variable", serif; font-weight: 900; font-size: 4.3em; line-height: 0.8; padding: 5px 7px 0 0; }
+.cm-lp-bar::before { display: none; }
+.rl-card, .rl-chip, .rl-toast { border-radius: 2px !important; box-shadow: none !important; }

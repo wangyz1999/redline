@@ -1,0 +1,4 @@
+/* focus: the bars fade until you point at them */
+header, [role="toolbar"] { opacity: 0; transition: opacity 0.6s ease; }
+header:hover, [role="toolbar"]:hover { opacity: 1; }
+body { --paper: #fcfbf8; --bg: #fcfbf8; --line: transparent; }

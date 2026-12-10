@@ -1,0 +1,45 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+% redline: limit=250 unit=words sections=h1
+
+\title{Dating Field Walls by Their Lichens}
+\author{Wren Ashdown \and Tomas Pell}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+
+A lichen on a stone is a slow clock. Lichenometry reads it by the size of the largest thallus, given a growth curve calibrated on surfaces of known age \citep{orme2021}. We fit the simplest curve the data allow, Eq.~\eqref{eq:growth}, and date three walls with it (Table~\ref{tab:walls}).
+
+\section{Method}\label{sec:method}
+
+In each churchyard we measured the largest thallus on every legible headstone and fitted the {--very --}{>>@claude: Simple is enough.<<}simple curve of \citet{hale2019},
+\begin{equation}
+  d(t) = r\,(t - t_0), \label{eq:growth}
+\end{equation}
+where $r = 0.47$\,mm a year and $t_0$ is the wait before the first lichen.
+
+\section{Results}
+
+\begin{table}[t]\centering
+  \begin{tabular}{lrr}
+    \toprule
+    Wall & Largest thallus (mm) & Built \\
+    \midrule
+    Low Pasture & 98 & 1801 \\
+    Hagg Side & 121 & 1753 \\
+    Crook Gill & 74 & 1853 \\
+    \bottomrule
+  \end{tabular}
+  \caption{The three walls, dated by Eq.~\eqref{eq:growth}.}\label{tab:walls}
+\end{table}
+
+{~~Oldest of all is Hagg Side~>Hagg Side is oldest~~}{>>@claude: Leads with the wall.<<}, built about 1753.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

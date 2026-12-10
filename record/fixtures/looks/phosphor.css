@@ -1,0 +1,12 @@
+/* phosphor: a green-screen terminal, about 1982 */
+body { --reading-font: "JetBrains Mono Variable"; --fg: #39ff7a; --paper: #031208; }
+body { text-shadow: 0 0 6px #39ff7a88; } .cm-content { text-transform: uppercase; }
+body { --ui-font: "JetBrains Mono Variable"; --reading-size: 17px; --reading-lh: 1.6; --measure: 62; }
+body { --bg: #020a04; --panel: #031006; --surface: #04170a; --raised: #04170a; --fg-muted: #22c45a; --fg-subtle: #178a3f; }
+body { --line: #0c3a1a; --line-strong: #12592a; --accent: #39ff7a; --accent-fg: #021006; --hover: #39ff7a14; }
+body { --del: #1f9a48; --del-bg: transparent; --del-line: #1f9a48; --ins: #c4ffd8; --ins-bg: #39ff7a26; --ins-line: #c4ffd8; }
+body { --note: #39ff7a; --note-bg: #39ff7a1f; --suggest: #39ff7a; --suggest-bg: #39ff7a1f; }
+.rl-docview::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(#0000 0 2px, #0007 2px 3px), radial-gradient(ellipse at center, #0000 55%, #000b 100%); }
+.cm-lp-h1 { font-size: 1.3em; }
+.cm-lp-h1::before { content: "> "; }
+.rl-card, .rl-btn, .rl-seg, .rl-seg > button, .rl-badge, .rl-chip, .rl-toast { border-radius: 0 !important; box-shadow: none !important; }
