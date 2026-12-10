@@ -65,6 +65,21 @@ describe("reading a Word file", () => {
 });
 
 describe("applying the view", () => {
+  it("keeps a picture that sits alone in its paragraph", () => {
+    const pic = p('<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Picture 1" descr="North face"/></wp:inline></w:drawing></w:r>');
+    const bytes = makeDocx(p(r("Field notes"), "Heading1") + pic + p(r("The wall faces north.")));
+    const model = readDocx(bytes);
+    const view = docxView(model);
+    expect(view).toMatch(/^⟦0:[^⟧]*⟧$/m);
+    const same = applyView(model, view);
+    expect(same.changed + same.added + same.removed).toBe(0);
+    expect(documentXml(same.bytes)).toBe(documentXml(bytes));
+    const edited = applyView(model, view.replace("faces north", "faces the north"));
+    expect(edited.changed).toBe(1);
+    expect(documentXml(edited.bytes)).toContain("North face");
+    expect(() => exportTracked(model, view.replace("faces north", "{~~faces north~>faces the north~~}"))).not.toThrow();
+  });
+
   it("leaves the file as it was when nothing changed", () => {
     const bytes = makeDocx();
     const model = readDocx(bytes);

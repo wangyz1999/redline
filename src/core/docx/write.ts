@@ -390,8 +390,9 @@ function plan(model: DocxModel, blocks: ViewBlock[], rev: Revision | null, ancho
             });
           }),
         );
-      } else if (b.kind === "atomblock" && nb.kind === "atom" && nb.id === b.id) {
-        // unchanged
+      } else if (nb.kind === "atom" && (b.kind === "atomblock" ? nb.id === b.id : b.kind === "para" && loneAtom(b) === nb.id)) {
+        // unchanged: a block atom, or a paragraph that holds only this atom (a picture in line with text, on its own line)
+        if (b.kind === "para") lastPara = b;
       } else {
         throw new DocxError(`${where} does not match the block in Word at its place: keep tables and ⟦…⟧ blocks as they are`);
       }
@@ -442,6 +443,12 @@ function pack(model: DocxModel, replace: Record<string, string | Uint8Array>): U
  * Write the view's accepted content into the file: what was accepted is plain text in the
  * view and goes in; suggestions still open stay out (and stay open in the view).
  */
+/** The id of the one atom a paragraph holds, with no text beside it (the view shows it as a `⟦n⟧` line). */
+function loneAtom(p: DocxPara): number | null {
+  const shown = p.pieces.filter((x) => x.kind !== "mark" && !(x.kind === "text" && !x.text.trim()));
+  return shown.length === 1 && shown[0].kind === "atom" ? shown[0].id : null;
+}
+
 export function applyView(model: DocxModel, view: string): DocxWriteResult {
   const p = plan(model, viewBlocks(originalText(view)), null, () => []);
   const xml = splice(model.xml, p.edits);
