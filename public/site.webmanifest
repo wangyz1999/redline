@@ -1,7 +1,7 @@
 {
   "name": "redline",
   "short_name": "redline",
-  "description": "An AI-native app for AI-assisted writing: review your agent's edits as tracked changes, live, on your machine.",
+  "description": "An agent-native workspace for AI-assisted writing. Review your agent's edits as tracked changes, live, on your machine.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
