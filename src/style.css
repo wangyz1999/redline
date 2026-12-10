@@ -198,18 +198,8 @@ h1 svg {
   column-gap: 48px;
   align-items: first baseline; /* the note's first line sits on the title's */
 }
-.row > .num { grid-column: 1 / -1; }
 .row > .txt { grid-column: 1; }
-.row > .note,
 .row > .art-side { grid-column: 3; }
-
-.num {
-  margin-bottom: 10px;
-  font-size: 15px;
-  line-height: 18px;
-  letter-spacing: 0.16em;
-  color: var(--tint);
-}
 
 .txt h2 + p { margin-top: 18px; }
 
@@ -221,43 +211,6 @@ h1 svg {
   height: calc(100% - 0.3em);
   fill: var(--moss);
   overflow: visible;
-}
-
-.note {
-  font-size: 15px;
-  line-height: 1.45;
-}
-.note blockquote p + p { margin-top: 0.3em; }
-.by {
-  margin-top: 0.55em;
-  color: var(--tint);
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.09em;
-}
-
-.cmd code {
-  font: 450 14px/1.5 var(--mono);
-  overflow-wrap: anywhere;
-}
-
-.keys {
-  display: flex;
-  gap: 8px;
-}
-
-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  height: 30px;
-  padding: 0 9px;
-  font: 600 13px/1 var(--mono);
-  color: var(--ink);
-  background: var(--sheet);
-  border: 1.25px solid var(--ink);
-  border-bottom-width: 3px;
-  border-radius: 4px;
 }
 
 /* ---------- plates ---------- */
@@ -312,31 +265,46 @@ kbd {
   font: italic 15px/1.45 var(--text);
 }
 
-figcaption {
-  margin-top: 14px;
-  font-size: 16px;
-  line-height: 1.4;
-  font-style: italic;
-  color: var(--tint);
+/* a montage's shots, by name: the one playing is marked; a click goes there */
+.chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
 }
-.cn {
-  margin-right: 0.3em;
-  font-style: normal;
-  font-size: 14px;
-  letter-spacing: 0.1em;
+.chapters button {
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--tint);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline 1.5px transparent;
+  text-underline-offset: 5px;
+  transition: color 200ms, text-decoration-color 200ms;
+}
+.chapters button:hover { color: var(--ink); }
+.chapters button[aria-current] {
+  color: var(--ink);
+  text-decoration-color: var(--red);
 }
 
 /* margin art: beside the lower third of the plate, behind it and clear of it */
 .plate .art {
   position: absolute;
   z-index: 0;
-  bottom: calc(14px + 22px);
+  bottom: 0;
   width: var(--aw);
   pointer-events: none;
 }
 /* clipped at the plate's edge: a stroke that runs toward the plate stops there */
 [data-side="r"] .plate .art { left: 100%; clip-path: inset(-999px -999px -999px 0); }
 [data-side="l"] .plate .art { right: 100%; clip-path: inset(-999px 0 -999px -999px); }
+.has-ch .art { bottom: calc(14px + 22px); } /* level with the plate's foot, above the chapters */
 
 /* a plate wider than about 2:1 leaves the column, centred; its art moves beside the caption */
 .plate.wide {
@@ -347,7 +315,7 @@ figcaption {
   margin-inline: calc(50% - var(--bw) / 2);
 }
 .wide .mat { grid-column: 1 / -1; }
-.wide figcaption { grid-column: 1; }
+.wide .chapters { grid-column: 1; }
 [data-side] .plate.wide .art {
   position: relative;
   inset: auto;
@@ -574,13 +542,13 @@ code { font-variant-ligatures: none; }
   .bar { left: -19px; width: 4px; }
   .say { font-size: 19px; }
 
-  /* one piece, under the plate's bottom-right corner, beside the caption */
+  /* one piece, under the plate's bottom-right corner, beside the chapters */
   .plate {
     display: grid;
     grid-template-columns: 1fr auto;
   }
   .mat { grid-column: 1 / -1; }
-  figcaption { grid-column: 1; }
+  .chapters { grid-column: 1; }
   .plate .art,
   [data-side] .plate .art {
     position: relative;
@@ -629,13 +597,10 @@ code { font-variant-ligatures: none; }
 
   h2 { font-size: 30px; }
   .bar { left: -11px; width: 3.5px; }
-  .num { margin-bottom: 10px; }
   .txt h2 + p { margin-top: 14px; }
 
   .row,
   .install .row { display: block; }
-  .note { margin: 20px 0 0 1.5em; }
-  .keys { margin: 20px 0 0 1.5em; }
 
   .plate,
   .plate.wide {
@@ -643,7 +608,7 @@ code { font-variant-ligatures: none; }
     margin: 32px calc(-1 * var(--g)) 0;
   }
   .mat { padding: 10px; }
-  figcaption { padding-left: var(--g); }
+  .chapters { padding-left: var(--g); gap: 4px 20px; }
   .plate .art,
   [data-side] .plate .art,
   [data-side] .plate.wide .art {

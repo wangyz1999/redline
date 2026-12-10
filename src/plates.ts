@@ -60,6 +60,8 @@ interface Clip {
   width?: number;
   height?: number;
   files?: { mp4?: string; mobile?: string; webm?: string };
+  /** A montage's shots: where each starts, in seconds. */
+  chapters?: { label: string; start: number }[];
 }
 type Meta = { plates?: Clip[] } | null;
 
@@ -172,7 +174,7 @@ export function plates(): void {
     const mat = fig.querySelector<HTMLElement>(".mat")!;
     const screen = fig.querySelector<HTMLElement>(".screen")!;
     const poster = screen.querySelector("img")!;
-    const caption = fig.querySelector("figcaption")?.textContent?.trim() ?? "";
+    const caption = fig.closest("section")?.querySelector("h2")?.textContent?.trim() ?? "";
     if (DEV) {
       poster.src = poster.src.replace("/media/", "/media-dev/");
       for (const s of screen.querySelectorAll("source")) s.srcset = s.srcset.replace(/(^|\/)media\//, "$1media-dev/");
@@ -230,6 +232,22 @@ export function plates(): void {
       }
       attach(p).then(() => v.play().catch(() => {}));
     };
+
+    // a montage names its shots under the plate: the one playing is marked, a click goes there
+    meta.then((m) => {
+      const ch = clip(m, n).chapters;
+      if (!ch || ch.length < 2) return;
+      chapters(fig, v, ch, (t) => {
+        p.held = false;
+        for (const o of list) if (o !== p) o.v.pause();
+        forced = p;
+        if (p.plays >= MAX) p.plays = MAX - 1;
+        attach(p).then(() => {
+          v.currentTime = t;
+          v.play().catch(() => {});
+        });
+      });
+    });
 
     const fs = button("fs", "Full screen", '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M1.8 5.2 1.9 1.9 5.1 1.8M8.9 1.9 12.1 1.8 12.2 5.1M12.1 8.8 12.2 12.1 8.9 12.2M5.2 12.1 1.9 12.2 1.8 8.9"/></svg>');
     fs.onclick = () => {
@@ -297,6 +315,41 @@ export function plates(): void {
     if (!document.fullscreenElement) for (const p of list) p.v.controls = false;
   };
   document.addEventListener("fullscreenchange", unfull);
+}
+
+function chapters(fig: HTMLElement, v: HTMLVideoElement, list: { label: string; start: number }[], go: (t: number) => void) {
+  const ol = document.createElement("ol");
+  ol.className = "chapters";
+  ol.setAttribute("aria-label", "Chapters");
+  const items = list.map((c) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = c.label;
+    b.onclick = () => go(c.start + 0.02);
+    li.append(b);
+    ol.append(li);
+    return b;
+  });
+  fig.querySelector(".mat")!.after(ol);
+  fig.classList.add("has-ch");
+  let cur = -1;
+  let raf = 0;
+  const mark = () => {
+    const t = v.currentTime;
+    let i = 0;
+    list.forEach((c, k) => t >= c.start && (i = k));
+    if (i === cur) return;
+    cur = i;
+    items.forEach((b, k) => (k === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current")));
+  };
+  const loop = () => {
+    mark();
+    raf = v.paused ? 0 : requestAnimationFrame(loop);
+  };
+  v.addEventListener("playing", () => (raf ||= requestAnimationFrame(loop)));
+  v.addEventListener("seeked", mark);
+  mark();
 }
 
 function button(cls: string, name: string, svg: string) {
