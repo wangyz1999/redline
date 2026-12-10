@@ -9,7 +9,7 @@ import { session, fixture, DOCS } from "../lib/session.mjs";
 import { guest } from "../lib/guest.mjs";
 import { terminal } from "../lib/strip.mjs";
 import { rng } from "../lib/motion.mjs";
-import { wallsAccepted } from "./5-as-it-prints.mjs";
+import { wallsAccepted } from "../lib/walls.mjs";
 
 // where the cursor rests, at the start and for the end still: the document's right margin (the
 // usual P lands on codex's card once it arrives, over its note)

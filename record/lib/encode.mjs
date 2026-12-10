@@ -42,15 +42,40 @@ export function ffmpeg(args, { log } = {}) {
 const size = (f) => statSync(f).size;
 
 /**
- * The input of a clip: its PNG sequences (app, and the strip under it for plate I) as one
- * ffmpeg input chain ending in [v].
+ * The input of a clip: its PNG sequences (app, and the terminal strip under it) as one ffmpeg
+ * input chain ending in [v0]. A montage (`parts`) joins its shots' sequences, each fading into
+ * the next over `fade` ms.
  */
 function source(clip) {
-  const args = ["-framerate", "60", "-i", path.join(clip.frames, "app", "%05d.png")];
-  let chain = "[0:v]setsar=1[v0]";
-  if (clip.strip) {
-    args.push("-framerate", "60", "-i", path.join(clip.frames, "strip", "%05d.png"));
-    chain = "[0:v][1:v]vstack=inputs=2,setsar=1[v0]";
+  if (!clip.parts) return one(clip.frames, clip.strip, 0, "v0");
+  const args = [];
+  const chains = [];
+  let input = 0;
+  clip.parts.forEach((p, i) => {
+    const s = one(p.frames, p.strip, input, `p${i}`, ",format=yuv444p,settb=1/60");
+    input += p.strip ? 2 : 1;
+    args.push(...s.args);
+    chains.push(s.chain);
+  });
+  const fade = (clip.fade ?? 300) / 1000;
+  let prev = "p0";
+  let offset = 0;
+  clip.parts.slice(1).forEach((p, i) => {
+    offset += clip.parts[i].count / 60 - fade;
+    const out = i === clip.parts.length - 2 ? "v0" : `x${i}`;
+    chains.push(fade > 0 ? `[${prev}][p${i + 1}]xfade=transition=${clip.transition ?? "fade"}:duration=${fade}:offset=${offset.toFixed(4)}[${out}]` : `[${prev}][p${i + 1}]concat=n=2:v=1:a=0[${out}]`);
+    prev = out;
+  });
+  if (clip.parts.length === 1) chains.push("[p0]null[v0]");
+  return { args, chain: chains.join(";") };
+}
+
+function one(frames, strip, first, out, extra = "") {
+  const args = ["-framerate", "60", "-i", path.join(frames, "app", "%05d.png")];
+  let chain = `[${first}:v]setsar=1${extra}[${out}]`;
+  if (strip) {
+    args.push("-framerate", "60", "-i", path.join(frames, "strip", "%05d.png"));
+    chain = `[${first}:v][${first + 1}:v]vstack=inputs=2,setsar=1${extra}[${out}]`;
   }
   return { args, chain };
 }
@@ -104,7 +129,9 @@ async function gif(clip, out, { width, fps = 15, colors = 128 }) {
 
 /**
  * All the files of one plate into `media`. Returns { files, bytes, width, height }.
- * clip: { n, frames (dir), strip (bool), count (frames), poster (index), key (index), gif }
+ * clip: { n, frames (dir), strip (bool), poster (index), key (index), gif: { width, file? } }, or
+ * for a montage `parts: [{ frames, strip, count }]`, `fade` (ms; 0 cuts) and `transition` (an
+ * ffmpeg xfade transition: fade, fadewhite, wipeleft, ...) in place of `frames`.
  */
 export async function encodePlate(clip, media, { webm = true } = {}) {
   const base = `plate-${clip.n}`;
@@ -124,8 +151,9 @@ export async function encodePlate(clip, media, { webm = true } = {}) {
   // AV1 too, when this ffmpeg has SVT-AV1; record.mjs keeps the WebMs only if they pay overall
   if (webm && ffmpegCaps().svtav1) await job("webm", `${base}.webm`, (o) => av1(clip, o, { width: 1920, crf: 38 }));
   if (clip.gif) {
-    bytes.gif = await gif(clip, f("readme.gif"), clip.gif);
-    files.gif = "readme.gif";
+    const name = clip.gif.file ?? "readme.gif";
+    bytes.gif = await gif(clip, f(name), clip.gif);
+    files.gif = name;
   }
   return { files, bytes };
 }
