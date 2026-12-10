@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://wangyz1999.github.io/redline/">Website</a> ·
-  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="agent/RULES.md">Rules for agents</a> ·
   <a href="#commands">Commands</a>
 </p>
@@ -50,15 +50,15 @@ A lichen is {~~a kind of plant~>not a plant but a partnership~~}: a fungus and a
 - **A CLI for agents** (`redline rules`, `count`, `list`, `reply`, `suggest`, ...) gives them the
   protocol and the numbers without parsing markup themselves.
 
-## Install
+## Quick start
 
-Give this to your agent:
+Give your coding agent the repository and ask it to install redline:
 
 ```
-Can you set up https://github.com/wangyz1999/redline for me?
+Install and set up redline from https://github.com/wangyz1999/redline.
 ```
 
-Or by hand:
+### Manual installation
 
 ```bash
 git clone https://github.com/wangyz1999/redline && cd redline
