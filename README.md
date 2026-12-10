@@ -79,6 +79,11 @@ redline draft.md      # opens http://localhost:4747 with draft.md; a running red
 Then, in your agent's terminal: *"Suggest edits to draft.md following `redline rules`; reply to
 my comments."* With the skill installed, "suggest edits to draft.md" is enough.
 
+<p align="center">
+  <img src=".github/assets/readme-uses.gif" width="720"
+     alt="Three kinds of writing, each with what it needs; the chip in the top bar names the profile. Paper: a LaTeX paper drawn as it prints, where a suggested citation whose key is missing is flagged. Application: a grant answer over its character limit, trimmed by the agent's cuts. Blog post: front matter as a card, images in place.">
+</p>
+
 In the page:
 
 - **The document is the editor.** Type straight into the rendered text; markdown syntax only
@@ -166,6 +171,11 @@ Typst (`.typ`), MDX, Quarto (`.qmd`), R Markdown (`.Rmd`) and plain text (`.txt`
 markdown, each with its own preview and settings comment (`// redline:` in Typst,
 `{/* redline: */}` in MDX). Typst compiles to the PDF pane when `typst` is installed.
 
+<p align="center">
+  <img src=".github/assets/readme-formats.gif" width="720"
+     alt="Four files, one kind each, reviewed the same way. LaTeX: a paper drawn as it prints, with a citation's bibliography entry on hover. Markdown: a blog post where a typed slash inserts a math block. Typst: field notes with numbered headings, a figure and the word limit as a chip. Word: a .docx reviewed through its text, then Apply to Word.">
+</p>
+
 A **Word file** (`.docx`) is reviewed through a markdown view of its text, kept under
 `~/.redline/work`; the `.docx` itself changes only when you press **Apply**, which writes the
 accepted text in and keeps Word's styles. **Export with changes** gives Word users a copy with
@@ -198,11 +208,21 @@ edited by hand as well as by the CLI; the page follows live. An **extension** (`
 new`) adds panels and commands; it runs only once you turn it on, and again only after you
 agree to each change (`redline ext docs`).
 
+<p align="center">
+  <img src=".github/assets/readme-looks.gif" width="720"
+     alt="The lichen essay restyled six times. In a terminal strip, the writer asks for each look in one line and the page changes as the agent edits its stylesheet: a typewriter page, a newspaper front page, a night theme, a green phosphor screen, a word cloud panel, and a focus mode.">
+</p>
+
 ## Reviewing with others
 
 Most of the time it is you and your agent, and nothing below changes that. When a draft needs
 more people, **Share** (top bar, or `redline share FILE`) lets the people and agents you invite
 open that one document from their own machines, while it stays a file on yours.
+
+<p align="center">
+  <img src=".github/assets/readme-hands.gif" width="720"
+     alt="A shared paper. Avatars for Tomas, Ruth and the agent codex sit in the top bar. Ruth comments on a phrase, Tomas types into the Method from his own machine, both edits land, and codex suggests an edit from elsewhere.">
+</p>
 
 - **Invite** a person (they get a link) or an agent (it gets `REDLINE_URL` and `REDLINE_TOKEN`)
   as one of: **view**, **comment**, **suggest** (every edit becomes a suggestion) or **edit**
