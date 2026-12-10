@@ -83,7 +83,9 @@ async function extNew(id: string | undefined) {
   const dir = path.join(EXT_DIR(), id);
   if (existsSync(dir)) fail(`${dir} exists`);
   await mkdir(dir, { recursive: true });
-  const name = id.replace(/(^|-)(\w)/g, (_m, s: string, c: string) => `${s ? " " : ""}${c.toUpperCase()}`);
+  // sentence case, as the page names things: word-cloud is "Word cloud"
+  const words = id.replace(/-+/g, " ").trim();
+  const name = words.charAt(0).toUpperCase() + words.slice(1);
   await writeFile(
     path.join(dir, "extension.json"),
     `${JSON.stringify({ id, name, version: "0.1.0", description: "Words and open suggestions, in a panel.", main: "index.js", style: "style.css" }, null, 2)}\n`,
