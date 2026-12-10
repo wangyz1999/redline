@@ -1,7 +1,7 @@
 {
   "name": "redline",
   "short_name": "redline",
-  "description": "Review an AI agent's edits to markdown and LaTeX as tracked changes, live, on your machine.",
+  "description": "An AI-native app for AI-assisted writing: review your agent's edits as tracked changes, live, on your machine.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
