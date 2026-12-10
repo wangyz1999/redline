@@ -496,8 +496,22 @@ export function texInline(ctx: LPContext) {
     if (onLines(line.from, line.to)) addMark(c.start, c.end, ctx.mark("cm-lp-texlayout"));
     else hideMd(c.start, c.end);
   };
+  /** The side of a suggestion [a, b) sits in: struck (deleted, a replacement's old text) or added. */
+  const sideOf = (a: number, b: number): "del" | "ins" | null => {
+    for (const ch of parsed.changes) {
+      if (ch.kind !== "delete" && ch.kind !== "replace" && ch.kind !== "insert") continue;
+      const body = ch.start + 3;
+      if (ch.kind !== "insert" && a >= body && b <= body + ch.oldText.length) return "del";
+      const added = ch.kind === "replace" ? body + ch.oldText.length + 2 : body;
+      if (ch.kind !== "delete" && a >= added && b <= added + ch.newText.length) return "ins";
+    }
+    return null;
+  };
   const chip = (c: TexCmd, text: string, cls: string, title: string, onClick?: (view: EditorView) => void) => {
     if (delims.hits(c.start, c.end)) return;
+    // a chip draws in its own colours: inside a suggestion it takes the suggestion's look
+    const side = sideOf(c.start, c.end);
+    if (side) cls += ` is-${side}`;
     if (touches(c.start, c.end)) addMark(c.start, c.end, ctx.mark("cm-lp-texsrc"));
     else replaceWith(c.start, c.end, Decoration.replace({ widget: new ChipTextWidget(text, cls, title, onClick) }));
   };

@@ -115,6 +115,16 @@ Ordinary prose.
     expect(returned.field(livePreviewField).shownOpen).toEqual([tikz]);
   });
 
+  it("strikes a citation the agent deletes and marks one it adds", () => {
+    const doc = String.raw`Old {--\cite{a}--} and {~~\cite{a}~>\cite{b}~~} and {++\cite{b}++}.
+\begin{thebibliography}{9}
+\bibitem{a} A. Author, \newblock \emph{One}.
+\bibitem{b} B. Author, \newblock \emph{Two}.
+\end{thebibliography}`;
+    const cites = widgets(preview(doc)).map(({ widget }) => widget).filter((w): w is ChipTextWidget => w instanceof ChipTextWidget && w.cls.startsWith("cm-lp-cite"));
+    expect(cites.map((w) => w.cls)).toEqual(["cm-lp-cite is-del", "cm-lp-cite is-del", "cm-lp-cite is-ins", "cm-lp-cite is-ins"]);
+  });
+
   it("renders citations and reference markers from the current LaTeX text before the project arrives", () => {
     const doc = String.raw`See \cite{example}.
 \begin{thebibliography}{9}
